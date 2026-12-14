@@ -2,6 +2,8 @@
 
 **iQOO Builders Cup – India Edition · Track: Smart Living**
 
+📄 **[Pitch deck (PDF)](docs/Pakka-pitch-deck.pdf)**
+
 > The parent taps a bedside button and says *"So raha hoon"*. A phone docked facing the AC turns the TV off, sets the fan to 2, and sets the AC to 26 °C, sleep mode, off at 4 am. Then it **listens for that AC's own beep or reads its display** to confirm the AC obeyed, and checks the TV by sound. If something didn't work, it retries. It alerts the child in another city only if it still can't fix the problem and the parent has agreed to alerts.
 
 ---
