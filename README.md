@@ -1,4 +1,4 @@
-# Pakka: on-device AI that runs an elderly parent's AC and TV by Hindi voice, and confirms each command landed
+# Pakka: on-device AI that runs an elderly parent's AC, TV and fan by Hindi voice, and confirms each AC command landed
 
 **iQOO Builders Cup – India Edition · Track: Smart Living**
 
@@ -8,11 +8,89 @@
 
 ## The problem
 
-Nearly **1 in 4 Indians over 60 live alone or without their children** (LASI).
+**In short:** nearly 1 in 4 Indians over 60 live alone or without their children (LASI). The appliances that keep them cool and comfortable, such as the AC, TV and fan, are run by remotes full of symbols and menus. The heat they protect against is increasingly deadly for older people. Today's "smart" fixes need Wi-Fi, extra hardware and apps, and none of them can tell whether a command actually worked. When something goes wrong, the fix is a phone call to a child in another city.
 
-- **Remotes are hard to use.** AC remotes have tiny buttons and timer menus, so many parents run the AC cold all night or switch it off in the heat.
-- **Existing fixes don't fit.** Alexa needs Wi-Fi, an Echo and an IR hub, and phone remote apps need menus.
-- **No feedback.** IR is one-way, so none of these can tell whether a 2 am command actually reached the AC.
+### 1. More parents are growing old without their children at home
+
+- About **1 in 4** Indians over 60 live alone or with only their spouse or others, not with a child (LASI).
+- Older people made up **10.5% of India's population in 2022**, and that share is projected to nearly double by 2050 ([Down To Earth](https://www.downtoearth.org.in/climate-change/protecting-indias-geriatric-population-from-the-rising-heat-burden)).
+- When the children work in another city, there's nobody at home to fix a setting that went wrong.
+
+### 2. Remotes are designed for people who read manuals
+
+- AC remotes pack every function, including mode, fan, swing, sleep and timers, into small buttons and symbols. One Indian home guide notes it's *"all the more confusing when these settings are embossed as symbols"* ([Gharpedia](https://gharpedia.com/blog/how-to-use-ac-remote-control)).
+- Sleep mode and the timer are the settings that make a night both comfortable and cheaper. Sleep mode gradually raises the set temperature by about 0.5–1 °C an hour. Yet the timer is *"consistently among the most underused features in Indian homes"* ([Digit](https://www.digit.in/news/home-appliances/electricity-bill-too-high-before-blaming-your-ac-check-these-5-hidden-remote-settings-first.html)).
+- **Anecdote, but typical:** after failing to make sense of "sleep", one older person decided the AC remote *"is good for just switching on and switching off"* ([blog](https://sriramv.com/2020/06/19/struggles-with-ac-remote/)).
+- **The result:** the AC runs at full cold all night, or stays off in the heat.
+
+### 3. Heat is dangerous for older people, especially at night and when alone
+
+- In 10 Indian cities, daily deaths among older people rose **14.7%** during extreme heat.
+- India saw a **55% rise in heat-related deaths among people over 65** between 2000–04 and 2017–21.
+- People living alone or with limited support often **delay seeking help**, which leads to higher mortality.
+- Persistent night-time heat hinders recovery and rest ([Down To Earth](https://www.downtoearth.org.in/climate-change/protecting-indias-geriatric-population-from-the-rising-heat-burden)).
+- So a cool night that **actually happens** is a safety issue, not just a comfort.
+
+### 4. Power cuts undo whatever was set
+
+- Power cuts often come during the hottest weeks. In the 2023 Uttar Pradesh heatwave, outages left people without fans or air conditioners ([PBS/AP](https://www.pbs.org/newshour/world/seniors-advised-to-stay-indoors-amid-sweltering-heat-wave-in-northern-india)).
+- Some ACs don't switch back on by themselves when power returns ([Mi support](https://www.mi.com/my/support/faq/details/KA-594357)).
+- Restarting too soon can stress the compressor: guides advise waiting at least 5 minutes ([Cooling Insights](https://coolinginsights.com/problems/ac-not-starting-after-power-cut)).
+- Timer settings should be rechecked after load-shedding ([NoBroker](https://www.nobroker.in/ac-services/how-to-set-timer-in-ac-remote-acgd)).
+- An older person woken by heat at 2 am after a power cut has to find the remote in the dark and set everything again.
+
+### 5. Worry about the bill leads to too little cooling, or the wrong kind
+
+- High electricity costs push families to use cooling *"only sparingly"*, even during heatwaves ([ThePrint](https://theprint.in/india/high-electricity-costs-leave-many-families-in-india-unable-to-afford-cooling-during-heatwaves/2936237/)).
+- The settings that save money, sleep mode and an off-timer, are exactly the ones people find hardest to use (section 2).
+
+### 6. The TV is a daily source of frustration
+
+- TV is company for many older people, but it has a remote for the TV and another for the set-top box.
+- On an Indian forum, one person notes that choosing the right input for the set-top box *"deters senior citizens"*, and that their mother worries she'll damage the TV by pressing the wrong button ([HiFiVision](https://hifivision.com/goto/post?id=1004197)).
+- Carers describe the same daily cycle: a wrong button, the picture goes, then a phone call for help ([Carers UK forum](https://forum.carersuk.org/t/technical-advice/65375)).
+- BLDC ceiling fans add yet another remote: most can't be controlled from a wall regulator at all ([Bajaj Electricals](https://www.bajajelectricals.com/blogs/fans/best-bldc-ceiling-fan-india)).
+
+### 7. Smartphones and voice assistants don't close the gap
+
+- Reported summaries of HelpAge India data say about **66% of elders find digital tools "too confusing" and 51% fear making mistakes** ([summary](https://www.academicjobs.com/in/research-publication-news/digital-literacy-indian-seniors-pune-nature-study-academicjobs-11535)).
+- In rural India, many older couples **share one smartphone** ([Sage, 2025](https://journals.sagepub.com/doi/10.1177/20501579251378548)).
+- Voice assistants help, but they aren't built for older users:
+  - In a month-long in-home study, older adults' errors with voice assistants often **escalated when they tried to correct them** ([Mahmood et al., 2024](https://arxiv.org/abs/2403.02421)).
+  - Speech-recognition errors are significantly higher for people with dementia ([arXiv, 2026](https://arxiv.org/pdf/2602.23436)).
+
+### 8. Today's smart-home fixes can't confirm anything
+
+- **No feedback.** IR is one-way, so a hub *"does not know if the AC actually received the signal it sent"*. The app shows what it thinks happened, not what actually happened ([BuildTrack](https://www.buildtrack.in/blog/?p=515)).
+- **Breaks when the old remote is used.** Sensibo warns that using the AC's own buttons loses sync and leads to incorrect commands, and advises not using them ([Sensibo](https://support.sensibo.com/troubleshooting/window-portable-ac-device-app-do-not-match)). In shared homes, someone uses the original remote, and a scheduled "on" can then switch the AC **off** ([Home Assistant forum](https://community.home-assistant.io/t/ac-current-state-when-manually-changed-using-original-remote/1423)).
+- **A beep isn't proof.**
+  - Users report an AC that beeps on "off" but stays on ([Home Assistant forum](https://community.home-assistant.io/t/daikin-ac-atxc35b-ftxc35b-broadlink-rm4-smartir-bip-on-off-command-but-ac-doesnt-turn-off/1023258)).
+  - LG ACs beep five times for an unsupported function ([LG](https://www.lg.com/levant_en/support/product-help/CT40005031-20153196112349)).
+  - GE documents two beeps for a failed press ([GE](https://products.geappliances.com/appliance/gea-support-search-content?contentId=23876)).
+- **Setup and hardware.**
+  - Indian smart IR hubs cost about ₹800–1,300 ([price guide](https://smarthousegears.com/articles/best-smart-ir-blaster-universal-remote-indian-homes)) and need 2.4 GHz Wi-Fi and a clear view of the AC ([Smart House Gears](https://smarthousegears.com/articles/how-to-make-ac-smart-india)).
+  - Voice IR speakers need Wi-Fi, a Google account and app setup ([GSMArena](https://www.gsmarena.com/xiaomi_smart_speaker_ir_control_review-news-55557.php)).
+  - Through Google Home, a Tuya IR AC can appear as on/off only, with no temperature control ([Home Assistant forum](https://community.home-assistant.io/t/how-to-control-dumb-ac-air-conditioner-and-fans-via-tuya-ir-rf-remote-from-ha/597119)).
+  - A generic IR blaster may only switch an Atomberg fan on and off ([user report](https://groups.google.com/g/tachopbeltton/c/hNhCF5Ay614)).
+
+### 9. The child becomes the help desk
+
+- **Anecdotes, but familiar to anyone with ageing parents:**
+  - One adult child's father lives alone and isn't skilled with a smartphone, and the child worries he could fall and not be able to get help ([Blind](https://www.teamblind.com/post/remote-healthcare-for-aging-parents-qqhnejfc)).
+  - Another lives 90 minutes away, and her mother called one evening wanting her to drop everything and come help with the TV remote ([AgingCare](https://www.agingcare.com/questions/amp/462707)).
+- Without a way to know whether something at home actually worked, the child either worries or keeps calling.
+
+### What this adds up to
+
+| Problem | What happens today | What Pakka changes |
+|---|---|---|
+| Menus and symbols | AC on full all night, or off in the heat | One phrase sets temperature, sleep mode and off-timer |
+| Heat risk when alone | A missed command goes unnoticed | Every AC command is confirmed by beep or display, and retried |
+| Power cuts | AC stays off, or the timer is lost | Waits, restores the setting and timer, and confirms |
+| TV and set-top box | Wrong input or mute, then a phone call | *"TV theek karo"* fixes power, input, mute and the set-top box |
+| Smart hubs | Wi-Fi, new hardware, apps, no confirmation, broken by the old remote | Offline, no new hardware, and the old remote keeps working |
+| Voice assistants | Corrections spiral, open-ended talk | A button, a short phrase, read-back, and a second tap for "yes" |
+| The child as help desk | Worry and repeated calls | Alerts only for failures the parent has agreed to share |
 
 ## Who it's for
 
