@@ -29,9 +29,11 @@ Nearly **1 in 4 Indians over 60 live alone or without their children** (LASI).
 
 - **One tap, then speak.** Saying words is optional: if the parent doesn't speak within 4 seconds, Pakka asks *"Sone wala AC lagaun?"*, and a second tap means yes. This helps stroke survivors, people who take their dentures out at night, and any time speech recognition fails.
 - **The old remote still works.** Before changing the AC, Pakka reads its display instead of assuming what the AC is set to. If it can't read the display, it asks. It changes only what was asked.
-- **A beep isn't proof.** An AC can beep and still not carry out a command, so Pakka checks the display as well, and retries if the two don't agree.
-- **Power-cut recovery.** The docked phone notices when its charger loses power. When power returns, Pakka waits about 5 minutes so the compressor isn't restarted too soon, then restores the AC's last setting and its sleep timer and confirms it. Some ACs don't switch back on by themselves after a cut. At night this happens silently, because the parent approved it during setup.
+- **The parent never touches the phone.** Pakka is used through a big bedside button and voice only. There's no app, menu or screen to navigate.
+- **A beep isn't proof, and not every beep means "OK".** ACs use different beep patterns. On LG units, five beeps mean the function isn't supported, and GE documents two beeps for a failed button press. Pakka learns this AC's "OK" beep during setup, treats a different pattern as a failure, checks the display as well, and retries if they don't agree.
+- **Power-cut recovery.** The docked phone notices when its charger loses power. When power returns, Pakka waits about 5 minutes so the compressor isn't restarted too soon, then restores the AC's last setting and its sleep timer and confirms it. Some ACs don't switch back on by themselves after a cut. If the AC does have auto-restart, Pakka hears its restart beep and doesn't resend anything. At night this happens silently, because the parent approved it during setup.
 - **"TV theek karo".** One phrase runs a TV rescue: TV power, the right input, unmute, and set-top box power, each confirmed by sound.
+- **BLDC ceiling fans.** Most BLDC fans are controlled only by remote, not by a wall regulator, and they are a fast-growing share of fans sold in India. Pakka sends their IR codes (Atomberg uses the NEC protocol), so *"pankha 2 pe"* and the fan's sleep and timer modes are one phrase away. Pakka confirms a fan command only where the fan gives a beep or a visible light. Otherwise it reports the command as sent, not as done.
 - **Night mode, 10 pm to 6 am:**
   - Pakka speaks only when the parent taps the button.
   - It never asks the parent to get up.
@@ -52,6 +54,18 @@ Problems that users and vendors report with today's IR remotes and hubs:
 | Some ACs don't turn back on after a power cut, and restarting too soon can stress the compressor | [Mi support](https://www.mi.com/my/support/faq/details/KA-594357), [Cooling Insights](https://coolinginsights.com/problems/ac-not-starting-after-power-cut) | Waits, restores the last setting and timer, and confirms |
 | Sleep mode and the timer are among the most underused features in Indian homes | [Digit](https://www.digit.in/news/home-appliances/electricity-bill-too-high-before-blaming-your-ac-check-these-5-hidden-remote-settings-first.html) | One phrase sets both: *"So raha hoon"* |
 | Smart IR hubs in India need 2.4 GHz Wi-Fi and a clear view of the AC | [Smart House Gears](https://smarthousegears.com/articles/how-to-make-ac-smart-india) | No Wi-Fi needed for control; setup checks the phone's position with a beep test |
+| Voice IR speakers (such as Xiaomi's Smart Speaker IR Control, ₹4,999–5,999) control an AC through Google Assistant and the Mi Home app. That needs Wi-Fi, a Google account and app setup, and nothing confirms the AC obeyed | [GSMArena review](https://www.gsmarena.com/xiaomi_smart_speaker_ir_control_review-news-55557.php), [Mi India](https://mi.com/in/xiaomi-smart-speaker-ir-control) | Offline, no new hardware, confirms every AC command |
+| Through Google Home, a Tuya IR AC can show up as an on/off-only device with no temperature control, and generic IR blasters may only switch an Atomberg fan on and off | [Home Assistant forum](https://community.home-assistant.io/t/how-to-control-dumb-ac-air-conditioner-and-fans-via-tuya-ir-rf-remote-from-ha/597119), [user report](https://groups.google.com/g/tachopbeltton/c/hNhCF5Ay614) | Sends the full AC state and the fan's full code set |
+| AC "error" beeps sound like "OK" beeps to a simple detector: LG units beep five times for an unsupported function, and GE documents two beeps for a failed button press | [LG support](https://www.lg.com/levant_en/support/product-help/CT40005031-20153196112349), [GE Appliances](https://products.geappliances.com/appliance/gea-support-search-content?contentId=23876) | Learns this AC's own "OK" beep and treats other patterns as failures |
+
+## Design choices backed by research
+
+| Finding | Source | Pakka's design |
+|---|---|---|
+| In a month-long in-home study, older adults' errors with voice assistants often escalated when they tried to correct them | [Mahmood et al., 2024](https://arxiv.org/abs/2403.02421) | No open-ended correction loop: Pakka reads its plan back, and a second tap means "yes" |
+| Elaborate feedback on what was executed lowered cognitive load in voice interfaces | [RIT thesis](https://repository.rit.edu/theses/12745) | Speaks what actually happened: *"26 kar diya, 4 baje band hoga"* |
+| In 10 Indian cities, daily deaths among older people rose 14.7% during extreme heat, and those living alone often delay seeking help | [Down To Earth](https://www.downtoearth.org.in/climate-change/protecting-indias-geriatric-population-from-the-rising-heat-burden) | A cool night that actually happens, and power-cut recovery |
+| Most BLDC fans are remote-only, and BLDC fans are a fast-growing share of fans sold in India | [Bajaj Electricals](https://www.bajajelectricals.com/blogs/fans/best-bldc-ceiling-fan-india), [market estimate](https://www.multibagg.ai/market-pulse/articles/ipo/bldc-fans-market-share-fy2031-rhp-cmxcxa38p000xnxmjxp2k3ftp) | Fan control widens Pakka beyond the roughly 1 in 10 homes that have an AC |
 
 ## Pairing without an IR receiver
 
