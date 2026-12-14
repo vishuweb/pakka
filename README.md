@@ -23,17 +23,9 @@ Nearly **1 in 4 Indians over 60 live alone or without their children** (LASI).
 
 ## What Pakka does
 
-```mermaid
-flowchart LR
-    A[Tap bed button<br/>'So raha hoon'] --> B[On-device AI plans<br/>TV off · AC 26° · sleep · off 4 am]
-    B --> C[Reads AC display first<br/>doesn't undo the parent's own remote]
-    C --> D[IR blaster sends]
-    D --> E{Confirmed?<br/>that AC's beep · display · TV sound}
-    E -- yes --> F[Speaks + big digits<br/>'26 kar diya, 4 baje band hoga']
-    E -- no --> G[Retry once]
-    G --> E
-    G -- still failing --> H[Alert to child, only if the parent agreed<br/>held till morning at night]
-```
+<p align="center">
+  <img src="docs/pakka-flow.svg" width="100%" alt="Pakka flow: the parent taps the bed button and says 'So raha hoon'; on-device AI plans the steps; Pakka reads the AC display first; the IR blaster sends; if the AC's beep, display or TV sound confirms it, Pakka speaks the result with big digits; if not, it retries once; if it still fails, it alerts the child, only if the parent agreed, held till morning at night.">
+</p>
 
 - **One tap, then speak.** Saying words is optional: if the parent doesn't speak within 4 seconds, Pakka asks *"Sone wala AC lagaun?"*, and a second tap means yes. This helps stroke survivors, people who take their dentures out at night, and any time speech recognition fails.
 - **Respects the parent's own remote.** Before changing the AC, Pakka reads its display. If it can't read the display, it asks. It changes only what was asked.
