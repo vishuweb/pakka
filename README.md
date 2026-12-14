@@ -28,7 +28,10 @@ Nearly **1 in 4 Indians over 60 live alone or without their children** (LASI).
 </p>
 
 - **One tap, then speak.** Saying words is optional: if the parent doesn't speak within 4 seconds, Pakka asks *"Sone wala AC lagaun?"*, and a second tap means yes. This helps stroke survivors, people who take their dentures out at night, and any time speech recognition fails.
-- **Respects the parent's own remote.** Before changing the AC, Pakka reads its display. If it can't read the display, it asks. It changes only what was asked.
+- **The old remote still works.** Before changing the AC, Pakka reads its display instead of assuming what the AC is set to. If it can't read the display, it asks. It changes only what was asked.
+- **A beep isn't proof.** An AC can beep and still not carry out a command, so Pakka checks the display as well, and retries if the two don't agree.
+- **Power-cut recovery.** The docked phone notices when its charger loses power. When power returns, Pakka waits about 5 minutes so the compressor isn't restarted too soon, then restores the AC's last setting and its sleep timer and confirms it. Some ACs don't switch back on by themselves after a cut. At night this happens silently, because the parent approved it during setup.
+- **"TV theek karo".** One phrase runs a TV rescue: TV power, the right input, unmute, and set-top box power, each confirmed by sound.
 - **Night mode, 10 pm to 6 am:**
   - Pakka speaks only when the parent taps the button.
   - It never asks the parent to get up.
@@ -36,6 +39,19 @@ Nearly **1 in 4 Indians over 60 live alone or without their children** (LASI).
   - It holds alerts to the child until morning.
 - **TV:** turning it off at bedtime, volume, and 5 favourite channels chosen at setup. TV actions are confirmed by sound. Pakka never mutes the TV in order to speak.
 - **Privacy receipt.** Every command ends with a summary on the dock screen: *"mic 4 s · 1 frame deleted · nothing sent"*.
+
+## Why existing tools fall short
+
+Problems that users and vendors report with today's IR remotes and hubs:
+
+| Reported problem | Where it's reported | What Pakka does |
+|---|---|---|
+| IR is one-way, so a hub can't tell whether the AC received a command. The app shows the last command sent, not what actually happened | [BuildTrack](https://www.buildtrack.in/blog/?p=515) | Confirms each step by that AC's own beep and its display |
+| Using the AC's physical remote breaks sync, and the vendor's advice is to stop using the physical buttons | [Sensibo support](https://support.sensibo.com/troubleshooting/window-portable-ac-device-app-do-not-match), [Home Assistant forum](https://community.home-assistant.io/t/ac-current-state-when-manually-changed-using-original-remote/1423) | Keeps the old remote usable by re-reading the display before any change |
+| An AC beeps on a command but doesn't act on it | [Home Assistant forum (Daikin)](https://community.home-assistant.io/t/daikin-ac-atxc35b-ftxc35b-broadlink-rm4-smartir-bip-on-off-command-but-ac-doesnt-turn-off/1023258) | Checks the display as well as the beep, and retries |
+| Some ACs don't turn back on after a power cut, and restarting too soon can stress the compressor | [Mi support](https://www.mi.com/my/support/faq/details/KA-594357), [Cooling Insights](https://coolinginsights.com/problems/ac-not-starting-after-power-cut) | Waits, restores the last setting and timer, and confirms |
+| Sleep mode and the timer are among the most underused features in Indian homes | [Digit](https://www.digit.in/news/home-appliances/electricity-bill-too-high-before-blaming-your-ac-check-these-5-hidden-remote-settings-first.html) | One phrase sets both: *"So raha hoon"* |
+| Smart IR hubs in India need 2.4 GHz Wi-Fi and a clear view of the AC | [Smart House Gears](https://smarthousegears.com/articles/how-to-make-ac-smart-india) | No Wi-Fi needed for control; setup checks the phone's position with a beep test |
 
 ## Pairing without an IR receiver
 
