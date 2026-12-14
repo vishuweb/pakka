@@ -120,4 +120,4 @@ On the iQOO 16, Gemma 4 takes **the voice command and the display photo together
 ## Team
 
 - Vishal Kannaujiya, IIT (ISM) Dhanbad
-- *(teammates)*
+- Shivansh Gautam, IIT (ISM) Dhanbad
