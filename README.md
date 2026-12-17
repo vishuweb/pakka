@@ -6,7 +6,7 @@
 > ### 📄 [View the pitch deck (PDF) →](docs/Pakka-pitch-deck.pdf)
 > 13 slides: the problem, how Pakka works, pairing without an IR receiver, business and the prototype plan.
 
-> The parent taps a bedside button and says *"So raha hoon"*. A phone docked facing the AC turns the TV off, sets the fan to 2, and sets the AC to 26 °C, sleep mode, off at 4 am. Then it **listens for that AC's own beep or reads its display** to confirm the AC obeyed, and checks the TV by sound. If something didn't work, it retries. It alerts the child in another city only if it still can't fix the problem and the parent has agreed to alerts.
+> The parent taps a bedside button and says *"So raha hoon"*. A phone docked facing the AC turns the TV off, sets the fan to 2, and sets the AC to 26 °C, sleep mode, off at 4 am. Then it **listens for that AC's own beep, or reads its display when it is lit,** to confirm the AC received the command, and checks the TV by sound. If something didn't work, it retries. It alerts the child in another city only if it still can't fix the problem and the parent has agreed to alerts.
 
 ---
 
@@ -111,7 +111,7 @@
 
 - **The parent never touches the phone.** Pakka is used through a big bedside button and voice only. There's no app, menu or screen to navigate.
 - **One tap, then speak.** Saying words is optional: if the parent doesn't speak within 4 seconds, Pakka asks *"Sone wala AC lagaun?"*, and a second tap means yes. This helps stroke survivors, people who take their dentures out at night, and any time speech recognition fails.
-- **The old remote still works.** Before changing the AC, Pakka reads its display instead of assuming what the AC is set to. If it can't read the display, it asks. AC remotes resend every setting at once, so Pakka keeps the temperature and mode it reads, changes what was asked, and uses the values from setup for settings the display doesn't show (such as swing).
+- **The old remote still works.** Before changing the AC, Pakka reads its display when it is lit, instead of assuming what the AC is set to. If it can't read the display, it asks. AC remotes resend every setting at once, so Pakka keeps the temperature and mode it reads, changes what was asked, and uses the values from setup for settings the display doesn't show (such as swing).
 - **A beep isn't proof, and not every beep means "OK".** ACs use different beep patterns. On LG units, five beeps mean the function isn't supported, and GE documents two beeps for a failed button press. Pakka learns this AC's "OK" beep during setup, treats a different pattern as a failure, checks the display as well, and retries if they don't agree.
 - **Power-cut recovery.** The docked phone notices when its charger loses power. When power returns:
   - If the AC has auto-restart, Pakka hears its restart beep and doesn't resend anything.
@@ -138,7 +138,7 @@ Problems that users and vendors report with today's IR remotes and hubs:
 | Some ACs don't turn back on after a power cut, and restarting too soon can stress the compressor | [Mi support](https://www.mi.com/my/support/faq/details/KA-594357), [Cooling Insights](https://coolinginsights.com/problems/ac-not-starting-after-power-cut) | Waits, restores the last setting and timer, and confirms |
 | Sleep mode and the timer are among the most underused features in Indian homes | [Digit](https://www.digit.in/news/home-appliances/electricity-bill-too-high-before-blaming-your-ac-check-these-5-hidden-remote-settings-first.html) | One phrase sets both: *"So raha hoon"* |
 | Smart IR hubs in India need 2.4 GHz Wi-Fi and a clear view of the AC | [Smart House Gears](https://smarthousegears.com/articles/how-to-make-ac-smart-india) | No Wi-Fi needed for control; setup checks the phone's position with a beep test |
-| Voice IR speakers (such as Xiaomi's Smart Speaker IR Control, ₹4,999–5,999) control an AC through Google Assistant and the Mi Home app. That needs Wi-Fi, a Google account and app setup, and nothing confirms the AC obeyed | [GSMArena review](https://www.gsmarena.com/xiaomi_smart_speaker_ir_control_review-news-55557.php), [Mi India](https://mi.com/in/xiaomi-smart-speaker-ir-control) | Offline, no hub or Wi-Fi, confirms every AC command |
+| Voice IR speakers (such as Xiaomi's Smart Speaker IR Control, ₹4,999–5,999) control an AC through Google Assistant and the Mi Home app. That needs Wi-Fi, a Google account and app setup, and nothing confirms the AC received the command | [GSMArena review](https://www.gsmarena.com/xiaomi_smart_speaker_ir_control_review-news-55557.php), [Mi India](https://mi.com/in/xiaomi-smart-speaker-ir-control) | Offline, no hub or Wi-Fi, confirms every AC command |
 | Through Google Home, a Tuya IR AC can show up as an on/off-only device with no temperature control, and generic IR blasters may only switch an Atomberg fan on and off | [Home Assistant forum](https://community.home-assistant.io/t/how-to-control-dumb-ac-air-conditioner-and-fans-via-tuya-ir-rf-remote-from-ha/597119), [user report](https://groups.google.com/g/tachopbeltton/c/hNhCF5Ay614) | Sends the full AC state and the fan's full code set |
 | AC "error" beeps sound like "OK" beeps to a simple detector: LG units beep five times for an unsupported function, and GE documents two beeps for a failed button press | [LG support](https://www.lg.com/levant_en/support/product-help/CT40005031-20153196112349), [GE Appliances](https://products.geappliances.com/appliance/gea-support-search-content?contentId=23876) | Learns this AC's own "OK" beep and treats other patterns as failures |
 
@@ -187,7 +187,7 @@ Pakka's difference is that **a phone with no IR receiver senses the AC's respons
 |---|---|
 | **IR blaster** | Sends the full AC state, plus TV, set-top box and fan commands |
 | **Microphone** | One tap to give a command; checks for this AC's own beep and for TV sound |
-| **Camera** | One frame per tap, cropped to the AC display area fixed at setup, read on the phone and then deleted |
+| **Camera** | A few frames per tap (at most 4), counted on the receipt, cropped to the AC display area fixed at setup, read on the phone and then deleted |
 | **On-device AI** | Gemma 4 E2B through LiteRT-LM (text and vision on the GPU, audio on the CPU) handles free-form Hinglish. It can only call a few safe tools with fixed options, it reads its plan back before acting, and hard limits apply (18–30 °C). A small fixed-phrase recogniser runs on any IR phone |
 | **Display** | A dock screen kept on with a black background, showing one large dim-amber number at a time |
 
@@ -208,10 +208,10 @@ On the iQOO 16, Gemma 4 takes **the voice command and the display photo together
 
 | What we test | Numbers we report |
 |---|---|
-| Pairing: simulator (40 and 80 code families), an ESP32 "mystery AC" box (buzzer, 7-segment display, hidden protocol, mute switch), and 5 real ACs paired in daytime by a non-technical relative | Probes and seconds to pair (distribution), wrong pairings, false and missed beep rates, setup minutes |
-| IR bench | Command success against distance, angle and bounce off the ceiling, with a fan and the TV running |
+| Pairing: simulator (40 and 80 code families, labelled simulated), a virtual AC in the app with a hidden protocol, and one borrowed AC (10 pairing runs in one evening session). More ACs, and setup by a non-technical relative, at the final | Probes and seconds to pair (distribution), wrong pairings, false and missed beep rates, with n and the number of AC models |
+| IR reach: a TV at 1 m and 3 m, and a placement check on the borrowed AC. The full grid (angles, ceiling bounce, fan and TV running) needs a receiver or more AC time, so it comes at the final | Success rate with 95% intervals |
 | Daytime usability test with 5–8 people aged 60+, including lying down and with dentures out (no night trials in December) | Task success and wrong-action rate, with confidence intervals per speaker |
-| Phone runs on battery, scripted 30–50 actions, compared against an idle baseline | Energy per action in joules (95% CI), p50/p95 latency, temperature rise over 30 minutes |
+| Phone runs on battery: 6 pairs of 5-minute idle and active blocks (scripted actions), current and voltage sampled once a second | Energy per action in joules (95% CI), p50/p95 latency, temperature rise |
 
 **Ethics:**
 - We run this as a usability test and will ask the institute's ethics committee whether it needs review.
@@ -227,7 +227,7 @@ On the iQOO 16, Gemma 4 takes **the voice command and the display photo together
 
 ## Day-1 checks
 
-1. **Done:** third-party apps can use the IR blaster on vivo/iQOO phones. **Still to do:** log `getCarrierFrequencies()`, and use the ESP32 to find the longest IR pattern the phone actually emits.
+1. **Done:** third-party apps can use the IR blaster on vivo/iQOO phones. **Still to do:** log `getCarrierFrequencies()`, and find the longest IR pattern the phone accepts (from its kernel and driver, then one long frame on the borrowed AC).
 2. Measure Gemma 4 E2B audio and image latency on a Snapdragon phone.
 3. Set the OriginOS options so Pakka isn't killed in the background: autostart, background power use, recents lock.
 
