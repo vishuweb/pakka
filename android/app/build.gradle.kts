@@ -29,6 +29,11 @@ android {
         }
     }
 
+    packaging {
+        // sherpa-onnx's JNI library needs only libonnxruntime; its C and C++ API libraries are for native callers.
+        jniLibs.excludes += setOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -48,6 +53,11 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.zxing.core)
     implementation(libs.coroutines.core)
+    // Vosk without its transitive JNA jar: the JNA AAR carries the native libraries.
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
+    // From the GitHub release (not on Maven), fetched by scripts/fetch_models.py.
+    implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.kotlin.test.junit5)

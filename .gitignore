@@ -10,3 +10,7 @@ node_modules/
 .wrangler/
 __pycache__/
 .kotlin/
+models/
+android/app/src/main/assets/vosk-hi/
+android/app/src/main/assets/silero_vad.onnx
+android/app/libs/*.aar
