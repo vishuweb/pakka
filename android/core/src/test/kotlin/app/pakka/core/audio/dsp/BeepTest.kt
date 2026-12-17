@@ -1,0 +1,132 @@
+package app.pakka.core.audio.dsp
+
+import app.pakka.core.audio.BeepEvent
+import app.pakka.core.audio.BeepKind
+import app.pakka.core.audio.dsp.Synth.SR
+import kotlin.math.abs
+import kotlin.math.log10
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class BeepTest {
+    private fun detect(x: DoubleArray, t0Ns: Long = 0): List<BeepEvent> {
+        val d = ToneOnsetDetector()
+        return Synth.frames(x, t0Ns).flatMap { d.feed(it) } + d.flush()
+    }
+
+    private fun msNs(ms: Double) = (ms * 1_000_000).toLong()
+
+    private val templates = mapOf(
+        BeepKind.START to BeepTemplate(2000, 100, 2),
+        BeepKind.SET to BeepTemplate(2000, 120, 1),
+        BeepKind.STOP to BeepTemplate(2000, 600, 1),
+    )
+
+    @Test fun `a 2 kHz 120 ms beep in noise is found, with its onset within 10 ms`() {
+        val x = Synth.put(Synth.noise(3_000, -45.0), Synth.sine(2000.0, 120, -20.0), 1_300)
+        val e = detect(x).single()
+        assertTrue(abs(e.onsetNs - msNs(1_300.0)) <= msNs(10.0), "onset ${e.onsetNs / 1e6} ms")
+        assertTrue(abs(e.freqHz - 2000) <= 40, "freq ${e.freqHz}")
+        assertTrue(abs(e.durationMs - 120) <= 20, "duration ${e.durationMs}")
+        assertEquals(1, e.count)
+        assertEquals(BeepKind.SET, BeepClassifier(templates).classify(e))
+    }
+
+    @Test fun `a 600 ms beep is classified STOP`() {
+        val x = Synth.put(Synth.noise(3_000, -45.0), Synth.sine(2000.0, 600, -20.0), 1_200)
+        assertEquals(BeepKind.STOP, BeepClassifier(templates).classify(detect(x).single()))
+    }
+
+    @Test fun `two 100 ms beeps 150 ms apart are one event with count 2`() {
+        val x = Synth.noise(3_000, -45.0)
+        Synth.put(x, Synth.sine(2000.0, 100, -20.0), 1_200)
+        Synth.put(x, Synth.sine(2000.0, 100, -20.0), 1_450)
+        val e = detect(x).single()
+        assertEquals(2, e.count)
+        assertTrue(abs(e.onsetNs - msNs(1_200.0)) <= msNs(10.0))
+        assertEquals(BeepKind.START, BeepClassifier(templates).classify(e))
+    }
+
+    @Test fun `beeps more than 300 ms apart are separate events`() {
+        val x = Synth.noise(4_000, -45.0)
+        Synth.put(x, Synth.sine(2000.0, 120, -20.0), 1_200)
+        Synth.put(x, Synth.sine(2000.0, 120, -20.0), 1_800)
+        assertEquals(listOf(1, 1), detect(x).map { it.count })
+    }
+
+    @Test fun `two beeps only 40 ms apart are still counted as two`() {
+        val x = Synth.noise(3_000, -45.0)
+        Synth.put(x, Synth.sine(2000.0, 100, -20.0), 1_200)
+        Synth.put(x, Synth.sine(2000.0, 100, -20.0), 1_340)
+        val e = detect(x).single()
+        assertEquals(2, e.count)
+        assertTrue(abs(e.durationMs - 100) <= 15, "duration ${e.durationMs}")
+    }
+
+    @Test fun `a whistle longer than 2 s is not a beep`() =
+        assertEquals(emptyList(), detect(Synth.put(Synth.noise(6_000, -45.0), Synth.sine(2000.0, 3_000, -20.0), 1_000)))
+
+    @Test fun `fan hum alone gives no event in 30 s`() = assertEquals(emptyList(), detect(Synth.fanHum(30_000)))
+
+    @Test fun `a beep is still found over fan hum`() {
+        val x = Synth.put(Synth.fanHum(4_000), Synth.sine(2000.0, 120, -25.0), 2_000)
+        val e = detect(x).single()
+        assertTrue(abs(e.onsetNs - msNs(2_000.0)) <= msNs(10.0), "onset ${e.onsetNs / 1e6} ms")
+    }
+
+    @Test fun `a 4 kHz beep 15 dB down is still found`() {
+        val x = Synth.put(Synth.noise(3_000, -45.0), Synth.sine(4000.0, 120, -35.0), 1_500)
+        val e = detect(x).single()
+        assertTrue(abs(e.freqHz - 4000) <= 80, "freq ${e.freqHz}")
+        assertTrue(abs(e.onsetNs - msNs(1_500.0)) <= msNs(10.0))
+    }
+
+    @Test fun `a broadband click is not a beep`() {
+        val x = Synth.put(Synth.noise(3_000, -45.0), Synth.noise(60, -15.0, seed = 9), 1_500)
+        assertEquals(emptyList(), detect(x))
+    }
+
+    @Test fun `onsets come back on the frame clock`() {
+        val t0 = 7_000_000_000L
+        val x = Synth.put(Synth.noise(3_000, -45.0), Synth.sine(2500.0, 150, -20.0), 1_700)
+        val e = detect(x, t0).single()
+        assertTrue(abs(e.onsetNs - (t0 + msNs(1_700.0))) <= msNs(10.0), "onset ${(e.onsetNs - t0) / 1e6} ms after t0")
+    }
+
+    @Test fun `templates match on frequency, duration and count`() {
+        val t = BeepTemplate(2000, 120, 1)
+        assertTrue(t.matches(BeepEvent(0, 130, 2030, 1)))
+        assertTrue(!t.matches(BeepEvent(0, 130, 2100, 1)))   // 5% off
+        assertTrue(!t.matches(BeepEvent(0, 200, 2000, 1)))   // 67% longer
+        assertTrue(!t.matches(BeepEvent(0, 120, 2000, 2)))   // two pulses
+    }
+
+    @Test fun `a pattern no template knows is not classified`() =
+        assertNull(BeepClassifier(templates).classify(BeepEvent(0, 100, 2000, 5)))   // LG's five beeps: not supported
+
+    @Test fun `learning takes the median of repeated presses`() {
+        val learned = BeepTemplate.learn(listOf(BeepEvent(0, 118, 2010, 1), BeepEvent(0, 125, 1995, 1), BeepEvent(0, 300, 2000, 1)))
+        assertEquals(BeepTemplate(2000, 125, 1), learned)
+        assertNull(BeepTemplate.learn(emptyList()))
+    }
+
+    @Test fun `Goertzel measures a sine's power and ignores other frequencies`() {
+        val s = Synth.toShorts(Synth.sine(2000.0, 100, -20.0))
+        val a = 32767 * 0.1
+        val on = Goertzel(2000.0, SR, 256).power(s, 0)
+        assertTrue(abs(10 * log10(on / (a * a / 2))) < 0.5, "on-frequency power ${10 * log10(on)}")
+        val off = Goertzel(2400.0, SR, 256).power(s, 0)
+        assertTrue(on / off > 1_000, "off-frequency rejection ${10 * log10(on / off)} dB")
+    }
+
+    @Test fun `level meter reads RMS in dBFS`() {
+        val m = LevelMeter()
+        Synth.frames(Synth.sine(1000.0, 500, -20.0)).forEach { m.feed(it) }
+        assertTrue(abs(m.dbfs() - -23.0) < 0.3, "level ${m.dbfs()}")
+        m.reset()
+        Synth.frames(Synth.silence(200)).forEach { m.feed(it) }
+        assertEquals(LevelMeter.FLOOR_DB, m.dbfs())
+    }
+}
