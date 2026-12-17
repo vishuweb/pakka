@@ -1,0 +1,114 @@
+package app.pakka.audio
+
+import app.pakka.core.audio.AudioFrame
+import app.pakka.core.privacy.Receipt
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+/** Plan 2 A5 (review focus 1): the mic is open only inside windows. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AudioHubTest {
+    /** Emits a 100 ms frame every 100 ms of virtual time while started. */
+    private class FakeRecorder(private val scope: TestScope) : Recorder {
+        var starts = 0
+        var stops = 0
+        var open = false
+        override fun start() { starts++; open = true }
+        override fun stop() { stops++; open = false }
+        override suspend fun read(): AudioFrame {
+            delay(100)
+            return AudioFrame(ShortArray(1600), 16_000, scope.testScheduler.currentTime * 1_000_000)
+        }
+    }
+
+    private fun TestScope.hub(rec: FakeRecorder, receipt: Receipt) =
+        AudioHub(backgroundScope, StandardTestDispatcher(testScheduler), { rec }, { receipt }, { testScheduler.currentTime })
+
+    @Test
+    fun aWindowOpensAndClosesTheRecorderAndCountsMicTime() = runTest {
+        val rec = FakeRecorder(this)
+        val receipt = Receipt()
+        val hub = hub(rec, receipt)
+        assertTrue(!rec.open)
+        val got = hub.window(3_000, MicPurpose.LISTEN) { frames -> frames.toList().size }
+        assertTrue(got in 28..30, "frames until maxMs: $got")
+        assertEquals(1, rec.starts)
+        assertEquals(1, rec.stops)
+        assertEquals(3L, receipt.micSeconds)
+    }
+
+    @Test
+    fun nestedWindowsShareOneRecorderAndCloseItWhenTheLastEnds() = runTest {
+        val rec = FakeRecorder(this)
+        val receipt = Receipt()
+        val hub = hub(rec, receipt)
+        hub.window(5_000, MicPurpose.VERIFY) { _ ->
+            delay(1_000)
+            hub.window(2_000, MicPurpose.YES) { inner -> inner.first() }
+            assertTrue(rec.open, "the outer window still holds the mic")
+            delay(500)
+        }
+        assertEquals(1, rec.starts)
+        assertEquals(1, rec.stops)
+        assertTrue(!rec.open)
+        assertEquals(2L, receipt.micSeconds, "1.6 s open once, rounded up, not counted twice")
+    }
+
+    @Test
+    fun aWindowClosesOnException() = runTest {
+        val rec = FakeRecorder(this)
+        val hub = hub(rec, Receipt())
+        assertFailsWith<IllegalStateException> {
+            hub.window(4_000, MicPurpose.LISTEN) { _ -> delay(200); error("boom") }
+        }
+        assertTrue(!rec.open)
+        assertEquals(1, rec.stops)
+    }
+
+    @Test
+    fun aWindowClosesOnMaxMsEvenIfTheBlockKeepsRunning() = runTest {
+        val rec = FakeRecorder(this)
+        val receipt = Receipt()
+        val hub = hub(rec, receipt)
+        val job = launch {
+            hub.window(1_000, MicPurpose.CALIBRATION) { _ -> delay(10_000) }
+        }
+        delay(1_500)
+        assertTrue(!rec.open, "closed at maxMs")
+        job.join()
+        assertEquals(1L, receipt.micSeconds)
+        assertEquals(1, rec.stops)
+    }
+
+    @Test
+    fun noRecorderWithoutAWindow() = runTest {
+        val rec = FakeRecorder(this)
+        hub(rec, Receipt())
+        advanceUntilIdle()
+        assertEquals(0, rec.starts)
+    }
+
+    @Test
+    fun windowsOneAfterAnotherEachOpenTheMic() = runTest {
+        val rec = FakeRecorder(this)
+        val receipt = Receipt()
+        val hub = hub(rec, receipt)
+        hub.window(500, MicPurpose.LISTEN) { it.toList() }
+        delay(10_000)
+        hub.window(500, MicPurpose.YES) { it.toList() }
+        assertEquals(2, rec.starts)
+        assertEquals(2, rec.stops)
+        assertEquals(1L, receipt.micSeconds, "2 × 0.5 s")
+    }
+}

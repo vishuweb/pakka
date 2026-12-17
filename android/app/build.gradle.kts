@@ -47,9 +47,11 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.zxing.core)
+    implementation(libs.coroutines.core)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.kotlin.test.junit5)
+    testImplementation(libs.coroutines.test)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
