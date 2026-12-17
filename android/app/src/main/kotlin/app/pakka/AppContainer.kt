@@ -24,7 +24,10 @@ import app.pakka.demo.VirtualAc
 import app.pakka.dock.ActionRunner
 import app.pakka.dock.BeepSource
 import app.pakka.dock.Home
-import app.pakka.dock.OffTimer
+import app.pakka.dock.ActionRequest
+import app.pakka.schedule.AndroidAlarms
+import app.pakka.schedule.OffTimeScheduler
+import app.pakka.schedule.PrefsOffTimeStore
 import app.pakka.speech.ListenResult
 import app.pakka.speech.Listener
 import app.pakka.speech.ModelFiles
@@ -45,8 +48,8 @@ import java.time.ZoneId
 import java.util.UUID
 
 /**
- * Hand-written dependency container. Until the IR port (A4), pairing (A13), the trace file (A9), the off-time alarm
- * (A10) and the alert consent (A16) exist, only demo mode can send; on an IR phone without demo mode a plan has no
+ * Hand-written dependency container. Until the IR port (A4), pairing (A13), the trace file (A9) and the alert
+ * consent (A16) exist, only demo mode can send; on an IR phone without demo mode a plan has no
  * paired AC and the dock says what it can do (V23).
  */
 class AppContainer(val context: Context) {
@@ -95,6 +98,16 @@ class AppContainer(val context: Context) {
         }
     }
 
+    /** The off-time alarm (A10 Step 4); when it fires the runner sends the AC's off frame. */
+    val offTime: OffTimeScheduler by lazy {
+        OffTimeScheduler(
+            PrefsOffTimeStore(context),
+            AndroidAlarms(context) { offTime.fired() },
+            now = System::currentTimeMillis,
+            fire = { runner.submit(ActionRequest.OffTime) },
+        )
+    }
+
     val runner: ActionRunner by lazy {
         val demo = demoMode
         ActionRunner(
@@ -113,7 +126,7 @@ class AppContainer(val context: Context) {
             zone = zone,
             home = { Home(ac = if (demo) Encoders.byId(VirtualAc.DEFAULT_FAMILY) else null) },   // A13 pairs the real AC
             templates = { if (demo) VirtualAc.TEMPLATES else emptyMap() },   // A13 learns the real AC's beeps
-            offTimer = NoOffTimer,   // A10 Step 4
+            offTimer = offTime,
             simulated = demo,
         )
     }
@@ -129,11 +142,6 @@ class AppContainer(val context: Context) {
             delay(windowMs)
             return emptyList()
         }
-    }
-
-    private object NoOffTimer : OffTimer {
-        override fun schedule(atEpochMs: Long) = Unit
-        override fun cancel() = Unit
     }
 
     private companion object {

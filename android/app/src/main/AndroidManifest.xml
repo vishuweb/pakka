@@ -80,5 +80,9 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".schedule.OffTimeReceiver"
+            android:exported="false" />
     </application>
 </manifest>
