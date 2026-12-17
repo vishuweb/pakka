@@ -10,7 +10,8 @@ import app.pakka.core.input.TapMeaning
  * Turns bed-button key events and talk-area taps into tap actions (FR-IN-1, 2, 4, 5, 6).
  * Configured tap keys, every volume key and BACK are always consumed, so the button never
  * changes the system volume and never leaves the dock. A tap goes through [gate] first; an
- * ignored meaning (Thinking, Sending) is still consumed.
+ * ignored meaning (Thinking, Sending) is still consumed. A held key taps once: its repeats
+ * (`repeatCount` > 0) are consumed and do nothing.
  */
 class KeyRouter(
     val gate: TapGate,
@@ -20,11 +21,11 @@ class KeyRouter(
     val tapKeys: Set<Int> = DEFAULT_TAP_KEYS,
 ) {
     /** True = consumed. */
-    fun onKey(keyCode: Int, action: Int): Boolean {
+    fun onKey(keyCode: Int, action: Int, repeatCount: Int = 0): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK) return true
         val isTap = keyCode in tapKeys
         if (!isTap) return keyCode in VOLUME_KEYS
-        if (action == KeyEvent.ACTION_DOWN) tap()
+        if (action == KeyEvent.ACTION_DOWN && repeatCount == 0) tap()
         return true
     }
 

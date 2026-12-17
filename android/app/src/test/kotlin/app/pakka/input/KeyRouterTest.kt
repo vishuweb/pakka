@@ -44,6 +44,25 @@ class KeyRouterTest {
     }
 
     @Test
+    fun aHeldButtonIsOnePress() {
+        val start = now
+        assertTrue(down(KeyEvent.KEYCODE_VOLUME_UP))
+        assertEquals(1, actions.size)
+        for (repeat in 1..40) {
+            now = start + 500 + 50L * (repeat - 1)
+            assertTrue(router.onKey(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.ACTION_DOWN, repeat), "repeat $repeat consumed")
+        }
+        assertEquals(start + 2_450, now)
+        assertEquals(1, actions.size, "key repeats while held are not taps")
+        now = start + 2_500
+        assertTrue(up(KeyEvent.KEYCODE_VOLUME_UP))
+        assertEquals(1, actions.size)
+        now = start + 3_000
+        assertTrue(down(KeyEvent.KEYCODE_VOLUME_UP))
+        assertEquals(2, actions.size, "a fresh press after release counts")
+    }
+
+    @Test
     fun keyUpIsConsumedSilently() {
         assertTrue(up(KeyEvent.KEYCODE_VOLUME_UP))
         assertTrue(up(KeyEvent.KEYCODE_HEADSETHOOK))

@@ -1,5 +1,6 @@
 package app.pakka.dock
 
+import android.annotation.SuppressLint
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.os.SystemClock
@@ -33,8 +34,10 @@ class DockActivity : ComponentActivity() {
         now = { SystemClock.elapsedRealtime() },
     )
 
+    // Overriding the platform Activity.dispatchKeyEvent is public API; lint flags the androidx.core override.
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        router.onKey(event.keyCode, event.action) || super.dispatchKeyEvent(event)
+        router.onKey(event.keyCode, event.action, event.repeatCount) || super.dispatchKeyEvent(event)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
