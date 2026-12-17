@@ -2,16 +2,53 @@ package app.pakka
 
 import android.content.Context
 import android.hardware.ConsumerIrManager
+import android.os.SystemClock
+import android.util.Log
+import app.pakka.audio.AndroidRecorder
+import app.pakka.audio.AudioHub
+import app.pakka.core.alerts.AlertQueue
+import app.pakka.core.alerts.Consent
+import app.pakka.core.audio.BeepEvent
 import app.pakka.core.ir.Encoders
+import app.pakka.core.ir.IrPattern
+import app.pakka.core.ir.IrPort
+import app.pakka.core.ir.TxTiming
+import app.pakka.core.night.NightPolicy
+import app.pakka.core.nlu.IntentGrammar
+import app.pakka.core.nlu.Phrases
+import app.pakka.core.trace.TraceWriter
 import app.pakka.demo.DemoIrPort
 import app.pakka.demo.DemoMode
 import app.pakka.demo.ToneBeeper
 import app.pakka.demo.VirtualAc
+import app.pakka.dock.ActionRunner
+import app.pakka.dock.BeepSource
+import app.pakka.dock.Home
+import app.pakka.dock.OffTimer
+import app.pakka.speech.ListenResult
+import app.pakka.speech.Listener
+import app.pakka.speech.ModelFiles
+import app.pakka.speech.SileroDetector
+import app.pakka.speech.Vad
+import app.pakka.speech.VoskDecoder
+import app.pakka.speech.VoskListener
+import app.pakka.tts.ClipRegistry
+import app.pakka.tts.Speaker
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import java.time.ZoneId
+import java.util.UUID
 
-/** Hand-written dependency container. Later tasks add the IR port, audio hub, runner and stores. */
+/**
+ * Hand-written dependency container. Until the IR port (A4), pairing (A13), the trace file (A9), the off-time alarm
+ * (A10) and the alert consent (A16) exist, only demo mode can send; on an IR phone without demo mode a plan has no
+ * paired AC and the dock says what it can do (V23).
+ */
 class AppContainer(val context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -26,13 +63,78 @@ class AppContainer(val context: Context) {
         get() = prefs.getBoolean(KEY_DEMO, false)
         set(v) = prefs.edit().putBoolean(KEY_DEMO, v).apply()
 
-    val demoMode: Boolean get() = DemoMode.on(hasIrEmitter, demoSwitchedOn)
+    val demoMode: Boolean by lazy { DemoMode.on(hasIrEmitter, demoSwitchedOn) }
 
     val virtualAc: VirtualAc by lazy {
         VirtualAc(Encoders.byId(VirtualAc.DEFAULT_FAMILY), appScope, clock = System::nanoTime, play = ToneBeeper::play)
     }
 
     val demoPort: DemoIrPort by lazy { DemoIrPort(virtualAc) }
+
+    val zone: ZoneId = ZoneId.systemDefault()
+    val night = NightPolicy()
+    val grammar = IntentGrammar(Phrases.DEFAULT)
+
+    val hub: AudioHub by lazy {
+        AudioHub(appScope, Dispatchers.IO, { AndroidRecorder() }, receipt = { runner.currentReceipt }, now = SystemClock::elapsedRealtime)
+    }
+
+    /** The model unpacks on first use (about 2 s the first time); a listen waits for it. */
+    private val vosk by lazy {
+        appScope.async(Dispatchers.IO, start = CoroutineStart.LAZY) {
+            VoskListener(hub, VoskDecoder(ModelFiles.vosk(context), grammar), Vad(SileroDetector(context.assets)), SystemClock::elapsedRealtime)
+        }
+    }
+
+    private val listener = object : Listener {
+        override suspend fun listen(windowMs: Long): ListenResult = vosk.await().listen(windowMs)
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        override fun endOfSpeech() {
+            if (vosk.isCompleted) vosk.getCompleted().endOfSpeech()
+        }
+    }
+
+    val runner: ActionRunner by lazy {
+        val demo = demoMode
+        ActionRunner(
+            scope = appScope,
+            ir = if (demo) demoPort else NoIrPort,
+            voice = Speaker(context, ClipRegistry(), night = { runner.nightNow.value }),
+            listener = listener,
+            grammar = grammar,
+            planner = null,   // A12
+            beeps = if (demo) demoPort else NoBeeps,
+            display = null,   // A11
+            alerts = AlertQueue({ Consent.TALKING_REMOTE_ONLY }, night, zone, { UUID.randomUUID().toString() }),   // A16 sets consent
+            trace = TraceWriter { Log.i("Trace", it) },   // A9 writes the file
+            night = night,
+            clock = System::currentTimeMillis,
+            zone = zone,
+            home = { Home(ac = if (demo) Encoders.byId(VirtualAc.DEFAULT_FAMILY) else null) },   // A13 pairs the real AC
+            templates = { if (demo) VirtualAc.TEMPLATES else emptyMap() },   // A13 learns the real AC's beeps
+            offTimer = NoOffTimer,   // A10 Step 4
+            simulated = demo,
+        )
+    }
+
+    /** Until A4: an IR phone outside demo mode can't send yet. */
+    private object NoIrPort : IrPort {
+        override fun carrierRanges(): List<IntRange> = emptyList()
+        override fun transmit(p: IrPattern): TxTiming = TxTiming(0, 0, ok = false, error = "no IR port yet")
+    }
+
+    private object NoBeeps : BeepSource {
+        override suspend fun beeps(afterNs: Long, windowMs: Long): List<BeepEvent> {
+            delay(windowMs)
+            return emptyList()
+        }
+    }
+
+    private object NoOffTimer : OffTimer {
+        override fun schedule(atEpochMs: Long) = Unit
+        override fun cancel() = Unit
+    }
 
     private companion object {
         const val KEY_DEMO = "demo_on"

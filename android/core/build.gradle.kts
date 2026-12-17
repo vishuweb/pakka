@@ -1,5 +1,7 @@
 plugins {
     id("org.jetbrains.kotlin.jvm")
+    // Synthetic test audio (Synth) is shared with the app's tests.
+    `java-test-fixtures`
 }
 
 kotlin {

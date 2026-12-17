@@ -1,6 +1,8 @@
 package app.pakka.dock
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.pm.PackageManager
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.os.SystemClock
@@ -12,29 +14,46 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.compose.runtime.collectAsState
 import app.pakka.PakkaApp
-import app.pakka.core.input.DockPhase
 import app.pakka.core.input.TapGate
 import app.pakka.input.KeyRouter
 import app.pakka.ui.dock.DockScreen
-import app.pakka.ui.dock.DockUiState
 import app.pakka.ui.dock.StatesGallery
 import app.pakka.ui.theme.DayDock
 
 /**
- * The dock window: landscape, kept on, immersive, true black. The runner (A8) drives the state;
- * until then it shows the idle day state. Debug builds open the states gallery with
+ * The dock window: landscape, kept on, immersive, true black. The action runner drives the state. Debug builds open the states gallery with
  * `adb shell am start -n app.pakka/.dock.DockActivity --ez gallery true`.
  */
 class DockActivity : ComponentActivity() {
-    /** The runner (A8) supplies the phase and takes the actions; until then taps are only logged. */
+    private val container get() = (application as PakkaApp).container
+
+    private val vm: DockViewModel by lazy {
+        ViewModelProvider(
+            this,
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = DockViewModel(container.runner) as T
+            },
+        )[DockViewModel::class.java]
+    }
+
+    /** The runner supplies the phase (what a tap means) and takes the actions. */
     private val router = KeyRouter(
         gate = TapGate(),
-        phase = { DockPhase.IDLE },
-        onAction = { Log.i(TAG, "tap: $it") },
+        phase = { vm.phase },
+        onAction = { Log.i(TAG, "tap: $it"); vm.onTapAction(it) },
         now = { SystemClock.elapsedRealtime() },
     )
+
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        Log.i(TAG, "microphone permission: $granted")
+    }
 
     // Overriding the platform Activity.dispatchKeyEvent is public API; lint flags the androidx.core override.
     @SuppressLint("RestrictedApi")
@@ -58,12 +77,21 @@ class DockActivity : ComponentActivity() {
         }
         val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         val gallery = debuggable && intent.getBooleanExtra("gallery", false)
-        val container = (application as PakkaApp).container
+        // The setup wizard (A16) asks with an explanation; until then the dock asks once.
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            askMic.launch(Manifest.permission.RECORD_AUDIO)
+        }
         val demo = container.demoMode
         setContent {
-            val demoAc = if (demo) container.virtualAc.state.collectAsState().value else null
-            if (gallery) StatesGallery()
-            else DockScreen(DockUiState.IdleDay(null), night = false, receipt = null, onTalkAreaTap = { router.onTalkArea() }, demoAc = demoAc)
+            if (gallery) {
+                StatesGallery()
+            } else {
+                val ui by vm.ui.collectAsState()
+                val night by vm.night.collectAsState()
+                val receipt by vm.receipt.collectAsState()
+                val demoAc = if (demo) container.virtualAc.state.collectAsState().value else null
+                DockScreen(ui, night = night, receipt = receipt, onTalkAreaTap = { router.onTalkArea() }, demoAc = demoAc)
+            }
         }
     }
 

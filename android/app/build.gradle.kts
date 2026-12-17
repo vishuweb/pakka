@@ -29,6 +29,9 @@ android {
         }
     }
 
+    // android.util.Log and friends return defaults in JVM unit tests instead of throwing.
+    testOptions.unitTests.isReturnDefaultValues = true
+
     packaging {
         // sherpa-onnx's JNI library needs only libonnxruntime; its C and C++ API libraries are for native callers.
         jniLibs.excludes += setOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
@@ -61,6 +64,7 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.kotlin.test.junit5)
+    testImplementation(testFixtures(project(":core")))
     testImplementation(libs.coroutines.test)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

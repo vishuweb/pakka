@@ -64,6 +64,27 @@ object VoiceLines {
     fun v29(): List<Clip> = listOf(p("temp_range"))
     fun v30(): List<Clip> = listOf(p("off_time_range"))
 
+    // Proposed lines built from recorded fragments (not yet in the copy deck; they need the owner's OK).
+
+    /** SENT for the AC (no beep learned, no display): "26 bheja hai. [4 baje band hoga.]" */
+    fun sent(temp: Int, offAt: Clip.Hour?): List<Clip> = listOf(Clip.Num(temp), p("bheja_hai")) + offTail(offAt)
+
+    /** An off-time on its own: "4 baje band hoga." */
+    fun offAt(hour: Clip.Hour): List<Clip> = offTail(hour)
+
+    /** The AC beeped after off: "AC ne beep kiya. AC band." */
+    fun offAcknowledged(): List<Clip> = listOf(p("ac_ne_beep_kiya"), p("ac_band"))
+
+    /** Off failed: "AC ne jawab nahi diya. Remote paas ho to usse kar lijiye." with V12/V13's alert bracket. */
+    fun offFailed(alert: Alert, night: Boolean): List<Clip> =
+        listOf(p("ac_ne_jawab_nahi"), p("remote_paas_ho_to")) +
+            when {
+                alert == Alert.OFF -> emptyList()
+                night -> listOf(p("subah"), p("naam"), p("ko_khabar_jayegi"))
+                alert == Alert.DELIVERED -> listOf(p("naam"), p("ko_bata_diya"))
+                else -> listOf(p("naam"), p("ko_khabar_jayegi"))
+            }
+
     private fun offTail(offAt: Clip.Hour?): List<Clip> = if (offAt == null) emptyList() else listOf(offAt, p("band_hoga"))
 
     /** Fragments beyond the core's read-back phrases. */

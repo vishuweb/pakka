@@ -72,7 +72,7 @@ object ReadBack {
     fun forClarify(c: Validation.Clarify): List<Clip> = c.phraseId?.let { listOf(phrase(it)) } ?: forClarify(c.reason)
 
     /** 04-11 subah, 12-15 dopahar, 16-19 shaam, 20-03 raat; 0 and 12 are said as 12. */
-    private fun hourClip(h24: Int): Clip.Hour {
+    fun hourClip(h24: Int): Clip.Hour {
         val part = when (h24) { in 4..11 -> DayPart.SUBAH; in 12..15 -> DayPart.DOPAHAR; in 16..19 -> DayPart.SHAAM; else -> DayPart.RAAT }
         return Clip.Hour(if (h24 % 12 == 0) 12 else h24 % 12, part)
     }
