@@ -81,6 +81,16 @@
             </intent-filter>
         </receiver>
 
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.trace"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/trace_paths" />
+        </provider>
+
         <receiver
             android:name=".schedule.OffTimeReceiver"
             android:exported="false" />

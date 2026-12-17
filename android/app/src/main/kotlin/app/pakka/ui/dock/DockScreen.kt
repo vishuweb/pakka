@@ -1,7 +1,7 @@
 package app.pakka.ui.dock
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +42,7 @@ fun DockScreen(
     night: Boolean,
     receipt: ReceiptView?,
     onTalkAreaTap: () -> Unit,
+    onTalkAreaLongPress: (() -> Unit)? = null,
     zone: ZoneId = ZoneId.systemDefault(),
     demoAc: AcState? = null,
 ) {
@@ -52,7 +53,7 @@ fun DockScreen(
             Modifier
                 .fillMaxSize()
                 .background(DockBlack)
-                .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onTalkAreaTap)
+                .combinedClickable(remember { MutableInteractionSource() }, indication = null, onLongClick = onTalkAreaLongPress, onClick = onTalkAreaTap)
                 .padding(start = mm(DockDimens.MARGIN_MM), end = mm(DockDimens.MARGIN_MM), top = mm(DockDimens.MARGIN_TOP_MM), bottom = mm(DockDimens.MARGIN_MM)),
         ) {
             val ydpi = LocalContext.current.resources.displayMetrics.ydpi

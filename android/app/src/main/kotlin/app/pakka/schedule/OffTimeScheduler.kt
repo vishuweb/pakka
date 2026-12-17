@@ -41,6 +41,9 @@ class OffTimeScheduler(
     var mode: Mode? = null
         private set
 
+    /** The stored off-time, for the debug overlay. */
+    fun pendingAt(): Long? = store.atMs
+
     @Synchronized
     override fun schedule(atEpochMs: Long) {
         store.atMs = atEpochMs

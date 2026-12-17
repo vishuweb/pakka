@@ -28,6 +28,7 @@ import app.pakka.schedule.AndroidAlarms
 import app.pakka.schedule.OffTimeScheduler
 import app.pakka.schedule.PrefsOffTimeStore
 import app.pakka.speech.ListenResult
+import app.pakka.trace.FileTraceWriter
 import app.pakka.speech.Listener
 import app.pakka.speech.ModelFiles
 import app.pakka.speech.SileroDetector
@@ -42,12 +43,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import java.io.File
 import java.time.ZoneId
 import java.util.UUID
 
 /**
- * Hand-written dependency container. Until the IR port (A4), pairing (A13, which also learns the beeps), the trace
- * file (A9) and the alert consent (A16) exist, only demo mode can send; on an IR phone without demo mode a plan has no
+ * Hand-written dependency container. Until the IR port (A4), pairing (A13, which also learns the beeps) and the
+ * alert consent (A16) exist, only demo mode can send; on an IR phone without demo mode a plan has no
  * paired AC and the dock says what it can do (V23).
  */
 class AppContainer(val context: Context) {
@@ -96,6 +98,11 @@ class AppContainer(val context: Context) {
         }
     }
 
+    /** FR-TRACE-1: JSON lines in the app's external files, `trace/` (shared only through the overlay's export). */
+    val traceFile: FileTraceWriter by lazy {
+        FileTraceWriter(context.getExternalFilesDir("trace") ?: File(context.filesDir, "trace"))
+    }
+
     /** The off-time alarm (A10 Step 4); when it fires the runner sends the AC's off frame. */
     val offTime: OffTimeScheduler by lazy {
         OffTimeScheduler(
@@ -118,7 +125,7 @@ class AppContainer(val context: Context) {
             beeps = if (demo) demoPort else MicBeepSource(hub, appScope),
             display = null,   // A11
             alerts = AlertQueue({ Consent.TALKING_REMOTE_ONLY }, night, zone, { UUID.randomUUID().toString() }),   // A16 sets consent
-            trace = TraceWriter { Log.i("Trace", it) },   // A9 writes the file
+            trace = TraceWriter { traceFile.write(it); Log.i("Trace", it) },
             night = night,
             clock = System::currentTimeMillis,
             zone = zone,

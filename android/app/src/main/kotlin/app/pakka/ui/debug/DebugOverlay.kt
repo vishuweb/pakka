@@ -1,0 +1,129 @@
+package app.pakka.ui.debug
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.pakka.trace.TraceSummary
+import app.pakka.ui.theme.SetupColors
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** What the overlay shows besides the traces. */
+data class DebugInfo(
+    val thermalHeadroom: Float?,
+    val demoActive: Boolean,
+    val demoSwitchedOn: Boolean,
+    val hasIrEmitter: Boolean,
+    val offTime: String?,
+)
+
+/**
+ * FR-UI-3: the debug overlay, opened by a long press on the dock. The last ten traces (path, outcome, stage times,
+ * tool calls) and the debug controls. Controls for tasks not built yet are shown as such.
+ */
+@Composable
+fun DebugOverlay(
+    traces: List<String>,
+    info: DebugInfo,
+    onDemo: (Boolean) -> Unit,
+    onGallery: () -> Unit,
+    onExport: () -> Unit,
+    onRefresh: () -> Unit,
+    onClose: () -> Unit,
+    zone: ZoneId = ZoneId.systemDefault(),
+) {
+    val c = SetupColors
+    Column(Modifier.fillMaxSize().background(c.surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Debug", 20, FontWeight.SemiBold)
+            Spacer()
+            Button("Refresh", onRefresh)
+            Button("Close", onClose)
+        }
+        val thermal = info.thermalHeadroom?.takeIf { !it.isNaN() }?.let { "%.2f".format(it) } ?: "not reported"
+        Text("Thermal headroom $thermal · IR emitter ${if (info.hasIrEmitter) "yes" else "no"} · off-time ${info.offTime ?: "none"}", 14)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val demo = when {
+                !info.hasIrEmitter -> "Demo mode: on (no IR emitter)"
+                info.demoActive -> "Demo mode: on"
+                else -> "Demo mode: off"
+            }
+            Text(demo, 14)
+            if (info.hasIrEmitter) {
+                Button(if (info.demoSwitchedOn) "Switch off" else "Switch on") { onDemo(!info.demoSwitchedOn) }
+                if (info.demoSwitchedOn != info.demoActive) Text("(after a restart)", 12)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button("States gallery", onGallery)
+            Button("Export trace", onExport)
+        }
+        Text("Not built yet: typed command (A12), force a family (A13), display reading on/off (A11)", 12, color = c.inkSoft)
+        Text("Last ${traces.size} actions, newest first", 14, FontWeight.Medium)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(traces) { line ->
+                val s = TraceSummary.of(line)
+                val at = Regex("\"tap_ts\":(\\d+)").find(line)?.groupValues?.get(1)?.toLongOrNull()
+                    ?.let { TIME.format(Instant.ofEpochMilli(it).atZone(zone)) } ?: "?"
+                Column(Modifier.fillMaxWidth().border(1.dp, c.outline, RoundedCornerShape(4.dp)).padding(6.dp)) {
+                    Text(
+                        "$at · ${s.path ?: "?"} · ${s.verify ?: "nothing sent"}${if (s.simulated) " (simulated)" else ""} · " +
+                            "total ${s.totalMs ?: "?"} ms · IR ${s.irMs ?: "-"} ms · beep +${s.beepDelays.ifEmpty { "-" }} ms · retries ${s.retries ?: 0}",
+                        13,
+                    )
+                    s.calls?.let { Text("model: $it", 12, color = c.inkSoft) }
+                    s.readback?.takeIf { it.isNotEmpty() }?.let { Text("read-back: $it", 12, color = c.inkSoft) }
+                }
+            }
+        }
+    }
+}
+
+private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+
+@Composable
+private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) =
+    BasicText(text, style = TextStyle(color = color, fontSize = size.sp, fontWeight = weight))
+
+@Composable
+private fun Button(label: String, onClick: () -> Unit) =
+    BasicText(
+        label,
+        Modifier.border(1.dp, SetupColors.ink, RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        style = TextStyle(color = SetupColors.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium),
+    )
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.Spacer() = androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+
+@Preview(widthDp = 720, heightDp = 340)
+@Composable
+private fun DebugOverlayPreview() {
+    DebugOverlay(
+        traces = listOf(
+            "{\"tap_ts\":1797582600000,\"path\":\"grammar\",\"readback\":\"ac n26 haan_ho_to_button\",\"ir_ms\":51,\"verify\":\"ACKNOWLEDGED\",\"total_ms\":9200,\"beep_delay_ms\":[300],\"retries\":0,\"simulated\":true}",
+        ),
+        info = DebugInfo(0.31f, demoActive = true, demoSwitchedOn = false, hasIrEmitter = false, offTime = "04:00"),
+        onDemo = {}, onGallery = {}, onExport = {}, onRefresh = {}, onClose = {},
+    )
+}

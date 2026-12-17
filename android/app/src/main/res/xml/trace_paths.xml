@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the trace folder can be shared, through the overlay's export. -->
+<paths>
+    <external-files-path name="trace" path="trace/" />
+</paths>

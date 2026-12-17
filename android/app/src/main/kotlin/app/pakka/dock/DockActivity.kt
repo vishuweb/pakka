@@ -2,9 +2,11 @@ package app.pakka.dock
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
@@ -15,19 +17,37 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.compose.runtime.collectAsState
 import app.pakka.PakkaApp
 import app.pakka.core.input.TapGate
 import app.pakka.input.KeyRouter
+import java.time.Instant
+import java.time.ZoneId
 import app.pakka.ui.dock.DockScreen
+import app.pakka.ui.debug.DebugInfo
+import app.pakka.ui.debug.DebugOverlay
 import app.pakka.ui.dock.StatesGallery
 import app.pakka.ui.theme.DayDock
 
 /**
- * The dock window: landscape, kept on, immersive, true black. The action runner drives the state. Debug builds open the states gallery with
+ * The dock window: landscape, kept on, immersive, true black. The action runner drives the state. A long press
+ * opens the debug overlay (FR-UI-3). Debug builds open the states gallery with
  * `adb shell am start -n app.pakka/.dock.DockActivity --ez gallery true`.
  */
 class DockActivity : ComponentActivity() {
@@ -83,16 +103,63 @@ class DockActivity : ComponentActivity() {
         }
         val demo = container.demoMode
         setContent {
-            if (gallery) {
-                StatesGallery()
-            } else {
-                val ui by vm.ui.collectAsState()
-                val night by vm.night.collectAsState()
-                val receipt by vm.receipt.collectAsState()
-                val demoAc = if (demo) container.virtualAc.state.collectAsState().value else null
-                DockScreen(ui, night = night, receipt = receipt, onTalkAreaTap = { router.onTalkArea() }, demoAc = demoAc)
+            var overlay by remember { mutableStateOf(false) }
+            var galleryOpen by remember { mutableStateOf(gallery) }
+            var traces by remember { mutableStateOf(emptyList<String>()) }
+            var info by remember { mutableStateOf(debugInfo()) }
+            val refresh = { traces = container.traceFile.recent(); info = debugInfo() }
+            when {
+                galleryOpen -> Box {
+                    StatesGallery()
+                    if (!gallery) {
+                        BasicText(
+                            "Close", Modifier.align(Alignment.TopEnd).background(Color.White).clickable { galleryOpen = false }.padding(12.dp),
+                        )
+                    }
+                }
+                overlay -> DebugOverlay(
+                    traces, info,
+                    onDemo = { container.demoSwitchedOn = it; refresh() },
+                    onGallery = { galleryOpen = true },
+                    onExport = ::exportTrace,
+                    onRefresh = refresh,
+                    onClose = { overlay = false },
+                )
+                else -> {
+                    val ui by vm.ui.collectAsState()
+                    val night by vm.night.collectAsState()
+                    val receipt by vm.receipt.collectAsState()
+                    val demoAc = if (demo) container.virtualAc.state.collectAsState().value else null
+                    DockScreen(
+                        ui, night = night, receipt = receipt, onTalkAreaTap = { router.onTalkArea() },
+                        onTalkAreaLongPress = { refresh(); overlay = true }, demoAc = demoAc,
+                    )
+                }
             }
         }
+    }
+
+    private fun debugInfo() = DebugInfo(
+        thermalHeadroom = getSystemService(PowerManager::class.java)?.getThermalHeadroom(10),
+        demoActive = container.demoMode,
+        demoSwitchedOn = container.demoSwitchedOn,
+        hasIrEmitter = container.hasIrEmitter,
+        offTime = container.offTime.pendingAt()?.let {
+            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalTime().withSecond(0).withNano(0).toString() +
+                " (${container.offTime.mode?.name?.lowercase()})"
+        },
+    )
+
+    /** FR-TRACE-1: the trace files go out only when the child shares them from the overlay. */
+    private fun exportTrace() {
+        val files = container.traceFile.files()
+        if (files.isEmpty()) return
+        val uris = ArrayList(files.map { FileProvider.getUriForFile(this, "$packageName.trace", it) })
+        val send = Intent(Intent.ACTION_SEND_MULTIPLE)
+            .setType("text/plain")
+            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(Intent.createChooser(send, "Pakka trace"))
     }
 
     private companion object {
