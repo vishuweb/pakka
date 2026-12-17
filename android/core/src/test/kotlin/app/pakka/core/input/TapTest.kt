@@ -1,0 +1,84 @@
+package app.pakka.core.input
+
+import app.pakka.core.model.AcMode
+import app.pakka.core.model.AcState
+import app.pakka.core.model.CommandIntent
+import app.pakka.core.model.Step
+import app.pakka.core.nlu.PlanBuilder
+import app.pakka.core.nlu.PlanContext
+import app.pakka.core.nlu.Understood
+import app.pakka.core.nlu.Validation
+import app.pakka.core.model.AcField
+import java.time.LocalTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class TapTest {
+    @Test fun `a tap within 1_5 s of the last accepted tap is ignored`() {
+        val g = TapGate()
+        assertTrue(g.accept(0))
+        assertFalse(g.accept(1_000))
+        assertTrue(g.accept(1_600))
+        assertFalse(g.accept(3_000))   // 1.4 s after the last accepted one
+        assertTrue(g.accept(3_100))
+    }
+
+    @Test fun `the gap is measured from the last accepted tap, not the last tap`() {
+        val g = TapGate()
+        assertTrue(g.accept(0))
+        assertFalse(g.accept(1_400))
+        assertTrue(g.accept(1_500))   // exactly 1.5 s after the accepted one
+    }
+
+    @Test fun `silence after a read-back is a no, a tap inside 6 s is a yes`() {
+        assertEquals(false, ConfirmWindow(0).answer(null, 6_001))
+        assertEquals(true, ConfirmWindow(0).answer(5_900, 5_950))
+        assertNull(ConfirmWindow(0).answer(null, 5_999))
+        assertNull(ConfirmWindow(0).answer(null, 6_000))
+        assertEquals(true, ConfirmWindow(1_000).answer(7_000, 7_000))
+        assertEquals(false, ConfirmWindow(1_000).answer(7_001, 7_001))   // too late
+    }
+
+    @Test fun `a tap during the read-back itself is a yes`() =
+        assertEquals(true, ConfirmWindow(10_000).answer(8_000, 9_000))
+
+    @Test fun `tap meaning follows the dock phase`() {
+        assertEquals(TapAction.START_LISTEN, TapMeaning.of(DockPhase.IDLE))
+        assertEquals(TapAction.START_LISTEN, TapMeaning.of(DockPhase.RESULT))
+        assertEquals(TapAction.END_SPEECH, TapMeaning.of(DockPhase.LISTENING))
+        assertEquals(TapAction.YES, TapMeaning.of(DockPhase.ASKING))
+        assertEquals(TapAction.YES, TapMeaning.of(DockPhase.READBACK))
+        assertEquals(TapAction.IGNORE, TapMeaning.of(DockPhase.SENDING))
+        assertEquals(TapAction.IGNORE, TapMeaning.of(DockPhase.THINKING))
+        assertEquals(TapAction.IGNORE, TapMeaning.of(DockPhase.SETUP_NEEDED))
+    }
+
+    @Test fun `the no-speech offer is the bedtime routine from 20_00 to 06_00`() {
+        assertEquals(CommandIntent.AC_ON, TapOffer.forTime(LocalTime.of(19, 59)))
+        assertEquals(CommandIntent.ROUTINE_SLEEP, TapOffer.forTime(LocalTime.of(20, 0)))
+        assertEquals(CommandIntent.ROUTINE_SLEEP, TapOffer.forTime(LocalTime.of(5, 59)))
+        assertEquals(CommandIntent.AC_ON, TapOffer.forTime(LocalTime.of(6, 0)))
+    }
+
+    @Test fun `the family can move the evening start`() {
+        val nine = LocalTime.of(21, 0)
+        assertEquals(CommandIntent.AC_ON, TapOffer.forTime(LocalTime.of(20, 30), nine))
+        assertEquals(CommandIntent.ROUTINE_SLEEP, TapOffer.forTime(LocalTime.of(21, 0), nine))
+        val half = LocalTime.of(0, 30)
+        assertEquals(CommandIntent.AC_ON, TapOffer.forTime(LocalTime.of(23, 0), half))
+        assertEquals(CommandIntent.ROUTINE_SLEEP, TapOffer.forTime(LocalTime.of(1, 0), half))
+    }
+
+    @Test fun `the day offer runs exactly what V02d says, COOL 26, whatever the AC was on`() {
+        val m = TapOffer.matchFor(LocalTime.of(15, 0))
+        assertEquals(Understood.Matched(CommandIntent.AC_ON, mapOf("temp" to 26)), m)
+        val base = AcState.COMFORT.copy(power = false, mode = AcMode.DRY, tempC = 22)
+        val ctx = PlanContext(base, null, 0, LocalTime.of(15, 0), night = false, acSupports = AcField.entries.toSet())
+        val plan = (PlanBuilder.fromIntent(m, ctx) as Validation.Ok).plan
+        assertEquals(listOf(Step.AcSet(base.copy(power = true, mode = AcMode.COOL, tempC = 26))), plan.steps)
+        assertEquals(Understood.Matched(CommandIntent.ROUTINE_SLEEP, emptyMap()), TapOffer.matchFor(LocalTime.of(22, 0)))
+    }
+}

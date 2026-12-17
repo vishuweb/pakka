@@ -19,7 +19,8 @@ object PlanBuilder {
         when (m.intent) {
             CommandIntent.ROUTINE_SLEEP -> return fromRoutine(Routine.SLEEP, ctx)
             CommandIntent.ROUTINE_WAKE -> return fromRoutine(Routine.WAKE, ctx)
-            CommandIntent.AC_ON -> { d.acPower = true; d.acMode = AcMode.COOL }
+            // COOL at the last setpoint (or 26). A temp slot comes only from the day tap offer, V02d "AC 26 pe chalaun?".
+            CommandIntent.AC_ON -> { d.acPower = true; d.acMode = AcMode.COOL; slot("temp")?.let { d.acTemp = it } }
             CommandIntent.AC_OFF -> d.acPower = false
             CommandIntent.AC_SET_TEMP -> d.acTemp = slot("temp") ?: return missing
             CommandIntent.AC_COOLER, CommandIntent.AC_WARMER -> {
