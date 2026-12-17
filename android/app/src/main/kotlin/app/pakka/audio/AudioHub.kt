@@ -74,10 +74,16 @@ class AudioHub(
         var released = false
     }
 
+    /** The count only goes up once the recorder runs; if it can't start, nothing changes and the error is rethrown. */
     private fun acquire(): Handle = synchronized(lock) {
-        if (open++ == 0) {
+        if (open == 0) {
             val r = recorderFactory()
-            r.start()
+            try {
+                r.start()
+            } catch (e: Throwable) {
+                runCatching { r.stop() }
+                throw e
+            }
             recorder = r
             openedAt = now()
             reader = scope.launch(io) {
@@ -87,6 +93,7 @@ class AudioHub(
                 }
             }
         }
+        open++
         Handle()
     }
 

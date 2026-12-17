@@ -24,7 +24,16 @@ class AudioHubTest {
         var starts = 0
         var stops = 0
         var open = false
-        override fun start() { starts++; open = true }
+        /** When set, the next [start] throws, as when another app or a call holds the mic. */
+        var failNextStart = false
+        override fun start() {
+            starts++
+            if (failNextStart) {
+                failNextStart = false
+                throw IllegalStateException("mic busy")
+            }
+            open = true
+        }
         override fun stop() { stops++; open = false }
         override suspend fun read(): AudioFrame {
             delay(100)
@@ -110,5 +119,26 @@ class AudioHubTest {
         assertEquals(2, rec.starts)
         assertEquals(2, rec.stops)
         assertEquals(1L, receipt.micSeconds, "2 × 0.5 s")
+    }
+
+    @Test
+    fun aFailedStartLeavesNoWindowOpenAndTheNextWindowOpensTheMic() = runTest {
+        val rec = FakeRecorder(this)
+        val receipt = Receipt()
+        val hub = hub(rec, receipt)
+        rec.failNextStart = true
+        val e = assertFailsWith<IllegalStateException> {
+            hub.window(1_000, MicPurpose.LISTEN) { it.toList() }
+        }
+        assertEquals("mic busy", e.message)
+        assertEquals(0, hub.openWindows, "a failed start leaves no window open")
+        assertEquals(0L, receipt.micSeconds, "no mic time for a mic that never opened")
+
+        val got = hub.window(1_000, MicPurpose.LISTEN) { frames -> frames.toList().size }
+        assertTrue(got in 8..10, "the next window gets frames: $got")
+        assertEquals(2, rec.starts, "the next window starts a new recorder")
+        assertEquals(0, hub.openWindows)
+        assertTrue(!rec.open)
+        assertEquals(1L, receipt.micSeconds)
     }
 }
