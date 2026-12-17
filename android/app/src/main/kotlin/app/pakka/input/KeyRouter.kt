@@ -1,0 +1,54 @@
+package app.pakka.input
+
+import android.view.KeyEvent
+import app.pakka.core.input.DockPhase
+import app.pakka.core.input.TapAction
+import app.pakka.core.input.TapGate
+import app.pakka.core.input.TapMeaning
+
+/**
+ * Turns bed-button key events and talk-area taps into tap actions (FR-IN-1, 2, 4, 5, 6).
+ * Configured tap keys, every volume key and BACK are always consumed, so the button never
+ * changes the system volume and never leaves the dock. A tap goes through [gate] first; an
+ * ignored meaning (Thinking, Sending) is still consumed.
+ */
+class KeyRouter(
+    val gate: TapGate,
+    val phase: () -> DockPhase,
+    val onAction: (TapAction) -> Unit,
+    val now: () -> Long,
+    val tapKeys: Set<Int> = DEFAULT_TAP_KEYS,
+) {
+    /** True = consumed. */
+    fun onKey(keyCode: Int, action: Int): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK) return true
+        val isTap = keyCode in tapKeys
+        if (!isTap) return keyCode in VOLUME_KEYS
+        if (action == KeyEvent.ACTION_DOWN) tap()
+        return true
+    }
+
+    /** The on-screen talk area: same gate and meaning as the button. */
+    fun onTalkArea(): Boolean {
+        tap()
+        return true
+    }
+
+    private fun tap() {
+        if (!gate.accept(now())) return
+        val a = TapMeaning.of(phase())
+        if (a != TapAction.IGNORE) onAction(a)
+    }
+
+    companion object {
+        val VOLUME_KEYS: Set<Int> = setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE)
+
+        /** What common Bluetooth and wired one-button remotes send. */
+        val DEFAULT_TAP_KEYS: Set<Int> = setOf(
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY,
+            KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_CAMERA,
+        )
+    }
+}

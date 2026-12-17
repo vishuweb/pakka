@@ -2,11 +2,18 @@ package app.pakka.dock
 
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import android.view.KeyEvent
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import app.pakka.core.input.DockPhase
+import app.pakka.core.input.TapGate
+import app.pakka.input.KeyRouter
 import app.pakka.ui.dock.DockScreen
 import app.pakka.ui.dock.DockUiState
 import app.pakka.ui.dock.StatesGallery
@@ -18,8 +25,23 @@ import app.pakka.ui.theme.DayDock
  * `adb shell am start -n app.pakka/.dock.DockActivity --ez gallery true`.
  */
 class DockActivity : ComponentActivity() {
+    /** The runner (A8) supplies the phase and takes the actions; until then taps are only logged. */
+    private val router = KeyRouter(
+        gate = TapGate(),
+        phase = { DockPhase.IDLE },
+        onAction = { Log.i(TAG, "tap: $it") },
+        now = { SystemClock.elapsedRealtime() },
+    )
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        router.onKey(event.keyCode, event.action) || super.dispatchKeyEvent(event)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Targeting 36, predictive back may never reach dispatchKeyEvent: swallow it here too.
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = Unit
+        })
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
             screenBrightness = DayDock.brightness
@@ -32,7 +54,11 @@ class DockActivity : ComponentActivity() {
         val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         val gallery = debuggable && intent.getBooleanExtra("gallery", false)
         setContent {
-            if (gallery) StatesGallery() else DockScreen(DockUiState.IdleDay(null), night = false, receipt = null, onTalkAreaTap = {})
+            if (gallery) StatesGallery() else DockScreen(DockUiState.IdleDay(null), night = false, receipt = null, onTalkAreaTap = { router.onTalkArea() })
         }
+    }
+
+    private companion object {
+        const val TAG = "Dock"
     }
 }
