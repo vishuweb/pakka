@@ -18,6 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import app.pakka.core.model.AcState
+import app.pakka.demo.DemoMode
+import app.pakka.ui.demo.DemoStrip
 import app.pakka.ui.theme.DockBlack
 import app.pakka.ui.theme.DockDimens
 import app.pakka.ui.theme.DockTheme
@@ -28,6 +31,7 @@ import java.time.ZoneId
 /**
  * The dock (UI-UX §4.1): left rail, the big centre, the receipt rail on the right. The whole
  * screen is the talk area (FR-IN-5): a tap anywhere calls [onTalkAreaTap], with no ripple.
+ * In demo mode [demoAc] is the virtual AC's state, shown with the banner.
  */
 @Composable
 fun DockScreen(
@@ -36,6 +40,7 @@ fun DockScreen(
     receipt: ReceiptView?,
     onTalkAreaTap: () -> Unit,
     zone: ZoneId = ZoneId.systemDefault(),
+    demoAc: AcState? = null,
 ) {
     val view = render(state, night, zone)
     DockTheme(night) {
@@ -69,6 +74,8 @@ fun DockScreen(
                     }
                 }
             }
+            // Demo mode (D-19): the banner and the virtual AC's display at the top of the dock.
+            if (demoAc != null) DemoStrip(demoAc, DemoMode.resultLabel(state), Modifier.align(Alignment.TopCenter))
         }
     }
 }

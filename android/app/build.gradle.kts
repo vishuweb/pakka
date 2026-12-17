@@ -54,8 +54,8 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.coroutines.core)
     // Vosk without its transitive JNA jar: the JNA AAR carries the native libraries.
-    implementation("com.alphacephei:vosk-android:0.3.75@aar")
-    implementation("net.java.dev.jna:jna:5.18.1@aar")
+    implementation(libs.vosk.android) { artifact { type = "aar" } }
+    implementation(libs.jna) { artifact { type = "aar" } }
     // From the GitHub release (not on Maven), fetched by scripts/fetch_models.py.
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     debugImplementation(libs.compose.ui.tooling)

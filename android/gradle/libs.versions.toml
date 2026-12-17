@@ -10,6 +10,8 @@ coroutines = "1.10.2"
 litertlm = "0.20.1"
 profileinstaller = "1.4.1"
 zxing = "3.5.3"
+vosk = "0.3.75"
+jna = "5.18.1"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
@@ -32,6 +34,8 @@ litertlm-android = { module = "com.google.ai.edge.litertlm:litertlm-android", ve
 profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+vosk-android = { module = "com.alphacephei:vosk-android", version.ref = "vosk" }
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

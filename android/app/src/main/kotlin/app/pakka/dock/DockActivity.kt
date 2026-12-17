@@ -12,6 +12,8 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.collectAsState
+import app.pakka.PakkaApp
 import app.pakka.core.input.DockPhase
 import app.pakka.core.input.TapGate
 import app.pakka.input.KeyRouter
@@ -56,8 +58,12 @@ class DockActivity : ComponentActivity() {
         }
         val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         val gallery = debuggable && intent.getBooleanExtra("gallery", false)
+        val container = (application as PakkaApp).container
+        val demo = container.demoMode
         setContent {
-            if (gallery) StatesGallery() else DockScreen(DockUiState.IdleDay(null), night = false, receipt = null, onTalkAreaTap = { router.onTalkArea() })
+            val demoAc = if (demo) container.virtualAc.state.collectAsState().value else null
+            if (gallery) StatesGallery()
+            else DockScreen(DockUiState.IdleDay(null), night = false, receipt = null, onTalkAreaTap = { router.onTalkArea() }, demoAc = demoAc)
         }
     }
 
