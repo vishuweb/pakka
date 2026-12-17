@@ -6,9 +6,9 @@ import android.os.SystemClock
 import android.util.Log
 import app.pakka.audio.AndroidRecorder
 import app.pakka.audio.AudioHub
+import app.pakka.audio.MicBeepSource
 import app.pakka.core.alerts.AlertQueue
 import app.pakka.core.alerts.Consent
-import app.pakka.core.audio.BeepEvent
 import app.pakka.core.ir.Encoders
 import app.pakka.core.ir.IrPattern
 import app.pakka.core.ir.IrPort
@@ -22,7 +22,6 @@ import app.pakka.demo.DemoMode
 import app.pakka.demo.ToneBeeper
 import app.pakka.demo.VirtualAc
 import app.pakka.dock.ActionRunner
-import app.pakka.dock.BeepSource
 import app.pakka.dock.Home
 import app.pakka.dock.ActionRequest
 import app.pakka.schedule.AndroidAlarms
@@ -43,13 +42,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import java.time.ZoneId
 import java.util.UUID
 
 /**
- * Hand-written dependency container. Until the IR port (A4), pairing (A13), the trace file (A9) and the alert
- * consent (A16) exist, only demo mode can send; on an IR phone without demo mode a plan has no
+ * Hand-written dependency container. Until the IR port (A4), pairing (A13, which also learns the beeps), the trace
+ * file (A9) and the alert consent (A16) exist, only demo mode can send; on an IR phone without demo mode a plan has no
  * paired AC and the dock says what it can do (V23).
  */
 class AppContainer(val context: Context) {
@@ -117,7 +115,7 @@ class AppContainer(val context: Context) {
             listener = listener,
             grammar = grammar,
             planner = null,   // A12
-            beeps = if (demo) demoPort else NoBeeps,
+            beeps = if (demo) demoPort else MicBeepSource(hub, appScope),
             display = null,   // A11
             alerts = AlertQueue({ Consent.TALKING_REMOTE_ONLY }, night, zone, { UUID.randomUUID().toString() }),   // A16 sets consent
             trace = TraceWriter { Log.i("Trace", it) },   // A9 writes the file
@@ -135,13 +133,6 @@ class AppContainer(val context: Context) {
     private object NoIrPort : IrPort {
         override fun carrierRanges(): List<IntRange> = emptyList()
         override fun transmit(p: IrPattern): TxTiming = TxTiming(0, 0, ok = false, error = "no IR port yet")
-    }
-
-    private object NoBeeps : BeepSource {
-        override suspend fun beeps(afterNs: Long, windowMs: Long): List<BeepEvent> {
-            delay(windowMs)
-            return emptyList()
-        }
     }
 
     private companion object {
