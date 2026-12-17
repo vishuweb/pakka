@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -20,9 +21,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import app.pakka.core.model.AcState
 import app.pakka.demo.DemoMode
+import app.pakka.ui.demo.DemoLayout
 import app.pakka.ui.demo.DemoStrip
 import app.pakka.ui.theme.DockBlack
 import app.pakka.ui.theme.DockDimens
+import app.pakka.ui.theme.DockPalette
 import app.pakka.ui.theme.DockTheme
 import app.pakka.ui.theme.LocalDockPalette
 import app.pakka.ui.theme.mm
@@ -31,7 +34,7 @@ import java.time.ZoneId
 /**
  * The dock (UI-UX §4.1): left rail, the big centre, the receipt rail on the right. The whole
  * screen is the talk area (FR-IN-5): a tap anywhere calls [onTalkAreaTap], with no ripple.
- * In demo mode [demoAc] is the virtual AC's state, shown with the banner.
+ * In demo mode [demoAc] is the virtual AC's state, shown with the banner in a band above the dock.
  */
 @Composable
 fun DockScreen(
@@ -54,28 +57,43 @@ fun DockScreen(
         ) {
             val ydpi = LocalContext.current.resources.displayMetrics.ydpi
             val widthMm = with(LocalDensity.current) { maxWidth.toPx() } / ydpi * 25.4f
+            val heightMm = with(LocalDensity.current) { maxHeight.toPx() } / ydpi * 25.4f
             val narrow = widthMm < DockDimens.NARROW_BELOW_MM
             val digitMm = if (narrow) DockDimens.DIGIT_NARROW_MM else DockDimens.DIGIT_MM
-            val showReceipt = view.receipt && receipt != null
-            if (narrow) {
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                    Row(Modifier.weight(1f)) {
-                        LeftRail(view.rail, view.state, p.glyph, p.fault, Modifier.width(mm(DockDimens.LEFT_RAIL_MM)))
-                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { CentreView(view.centre, digitMm) }
-                    }
-                    if (showReceipt) ReceiptRail(receipt, p.receipt)
-                }
+            val shownReceipt = receipt?.takeIf { view.receipt }
+            if (demoAc == null) {
+                DockBody(view, shownReceipt, narrow, digitMm, p)
             } else {
-                Row(Modifier.fillMaxSize()) {
-                    LeftRail(view.rail, view.state, p.glyph, p.fault, Modifier.width(mm(DockDimens.LEFT_RAIL_MM)))
-                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { CentreView(view.centre, digitMm) }
-                    Box(Modifier.width(mm(DockDimens.RIGHT_RAIL_MM)).fillMaxHeight()) {
-                        if (showReceipt) ReceiptRail(receipt, p.receipt)
+                // Demo mode (D-19): the banner and the virtual AC's display in their own band above the dock,
+                // so they never cover the number; the digits shrink only if the band leaves too little height.
+                Column(Modifier.fillMaxSize()) {
+                    DemoStrip(demoAc, DemoMode.resultLabel(state), Modifier.align(Alignment.CenterHorizontally), night)
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        DockBody(view, shownReceipt, narrow, DemoLayout.digitMm(digitMm, heightMm, demo = true), p)
                     }
                 }
             }
-            // Demo mode (D-19): the banner and the virtual AC's display at the top of the dock.
-            if (demoAc != null) DemoStrip(demoAc, DemoMode.resultLabel(state), Modifier.align(Alignment.TopCenter))
+        }
+    }
+}
+
+@Composable
+private fun DockBody(view: DockView, receipt: ReceiptView?, narrow: Boolean, digitMm: Float, p: DockPalette) {
+    if (narrow) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.weight(1f)) {
+                LeftRail(view.rail, view.state, p.glyph, p.fault, Modifier.width(mm(DockDimens.LEFT_RAIL_MM)))
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { CentreView(view.centre, digitMm) }
+            }
+            if (receipt != null) ReceiptRail(receipt, p.receipt)
+        }
+    } else {
+        Row(Modifier.fillMaxSize()) {
+            LeftRail(view.rail, view.state, p.glyph, p.fault, Modifier.width(mm(DockDimens.LEFT_RAIL_MM)))
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { CentreView(view.centre, digitMm) }
+            Box(Modifier.width(mm(DockDimens.RIGHT_RAIL_MM)).fillMaxHeight()) {
+                if (receipt != null) ReceiptRail(receipt, p.receipt)
+            }
         }
     }
 }
