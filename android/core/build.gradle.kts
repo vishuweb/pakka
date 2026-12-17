@@ -7,6 +7,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":ir-codec"))
     testImplementation(kotlin("test"))
     testImplementation(platform("org.junit:junit-bom:5.13.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
