@@ -34,12 +34,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -160,6 +163,10 @@ class ActionRunnerTest {
     }
 
     private val four = Clip.Hour(4, DayPart.SUBAH)
+
+    private companion object {
+        const val ASK_SUBMIT_MS = 52_000L   // the wait for a yes starts 4.3 s after the tap
+    }
     private val comfortFrame = lg.encode(AcState.COMFORT)
 
     @Test
@@ -361,6 +368,50 @@ class ActionRunnerTest {
         assertEquals(VoiceLines.v04(), r.voice.said.last())
         assertEquals(emptyList(), r.alerts.snapshot())
         assertTrue("\"verify\":null" in r.trace.last(), r.trace.last())
+    }
+
+    @Test
+    fun theIdleDockTurnsToNightAt2200WithoutATap() = runTest {
+        val r = Rig(this, LocalTime.of(21, 59, 30))
+        runCurrent()
+        assertEquals(DockUiState.IdleDay(null), r.runner.ui.value)
+        assertFalse(r.runner.nightNow.value)
+        advanceTimeBy(60_001)   // to 22:00:30
+        assertEquals(DockUiState.IdleNight(null, acOff = false), r.runner.ui.value)
+        assertTrue(r.runner.nightNow.value)
+        assertEquals(emptyList(), r.trace, "no request ran")
+    }
+
+    @Test
+    fun theIdleDockTurnsToDayAt0600WithoutATap() = runTest {
+        val r = Rig(this, LocalTime.of(5, 59, 30))
+        runCurrent()
+        assertEquals(DockUiState.IdleNight(null, acOff = false), r.runner.ui.value)
+        assertTrue(r.runner.nightNow.value)
+        advanceTimeBy(60_001)   // to 06:00:30
+        assertEquals(DockUiState.IdleDay(null), r.runner.ui.value)
+        assertFalse(r.runner.nightNow.value)
+    }
+
+    @Test
+    fun theIdleTickNeverChangesAScreenThatIsNotIdle() = runTest {
+        // 22:00 falls at 58 s and the minute tick at 60 s, both while the runner waits for a yes.
+        val r = Rig(this, LocalTime.of(21, 59, 2))
+        launch {
+            delay(ASK_SUBMIT_MS)
+            r.runner.submit(ActionRequest.Tap)
+        }
+        r.runner.phase.first { it == DockPhase.ASKING }
+        val askedAt = testScheduler.currentTime
+        assertTrue(askedAt in 54_500..57_999, "the wait for a yes must span 22:00 and the tick: asked at $askedAt")
+        delay(60_500 - askedAt)
+        assertEquals(DockPhase.ASKING, r.runner.phase.value)
+        assertTrue(r.runner.ui.value is DockUiState.WaitingYes, "${r.runner.ui.value}")
+        r.done(1)
+        val after = r.states.dropWhile { it !is DockUiState.WaitingYes }
+        assertTrue(after.first() is DockUiState.WaitingYes, "$after")
+        assertEquals(listOf(DockUiState.IdleNight(null, acOff = false)), after.drop(1), "the screen stays until the action ends")
+        assertEquals(emptyList(), r.port.sent)
     }
 
     @Test

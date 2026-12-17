@@ -71,7 +71,8 @@ import java.time.ZoneId
  * The hero path (spec A2): tap → listen → understand → read-back → yes → full-state IR → verify → spoken result
  * and receipt. Requests run one at a time from one queue, so an off-time alarm during a command runs after it.
  * Taps that belong to the running action (YES, END_SPEECH) arrive on [taps], never on the queue, so the runner can
- * wait for a yes without blocking itself. Every request writes one trace line (FR-TRACE-1).
+ * wait for a yes without blocking itself. Every request writes one trace line (FR-TRACE-1). The idle screen follows
+ * day and night once a minute, with no tap.
  *
  * [clock] is wall-clock epoch ms; IR and beep times are monotonic ns from the [IrPort].
  */
@@ -98,6 +99,7 @@ class ActionRunner(
     private val rate: RateLimiter = RateLimiter(),
     private val resultHoldMs: Long = 30_000,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val idleTickMs: Long = 60_000,
 ) {
     private val requests = Channel<ActionRequest>(Channel.UNLIMITED)
 
@@ -142,6 +144,17 @@ class ActionRunner(
             }
         }
         scope.launch { taps.collect { onTap(it) } }
+        scope.launch {
+            while (true) {
+                delay(idleTickMs)
+                if (_phase.value == DockPhase.IDLE) {
+                    val n = isNight()
+                    if (_night.value != n) _night.value = n
+                    val s = idleState()
+                    if (_ui.value != s) _ui.value = s
+                }
+            }
+        }
     }
 
     fun submit(r: ActionRequest) {
