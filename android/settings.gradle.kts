@@ -13,3 +13,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "pakka"
 include(":core")
+include(":app")
