@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.keystore
+*.jks
+*.litertlm
+*.tflite
+node_modules/
+.wrangler/
+__pycache__/
