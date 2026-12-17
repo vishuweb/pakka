@@ -21,4 +21,5 @@ sealed interface Step {
 
 enum class PlanSource { GRAMMAR, MODEL, ROUTINE, RESTORE }
 
-data class Plan(val steps: List<Step>, val source: PlanSource)
+/** [notes] are phrase IDs the read-back adds before the yes prompt, for something asked but left out (V26, V27). */
+data class Plan(val steps: List<Step>, val source: PlanSource, val notes: List<String> = emptyList())
