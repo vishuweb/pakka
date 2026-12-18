@@ -12,7 +12,7 @@ class TraceJsonTest {
     private val names = listOf(
         "tap_ts", "path", "backend", "init_ms", "audio_ms", "prefill_tokens", "ttft_ms", "decode_tokens", "llm_ms", "raw_calls",
         "valid", "readback", "confirm", "ir_ms", "verify", "total_ms",
-        "tx_start_ms", "tx_end_ms", "beep_delay_ms", "beep_kind", "display", "display_margin", "retries", "thermal", "simulated", "forced_family",
+        "tx_start_ms", "tx_end_ms", "beep_delay_ms", "beep_kind", "display", "display_margin", "retries", "thermal", "simulated", "forced_family", "pairing",
     )
 
     private val full = TapTrace(

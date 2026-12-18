@@ -36,6 +36,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.compose.runtime.collectAsState
 import app.pakka.PakkaApp
 import app.pakka.core.input.TapGate
+import app.pakka.core.ir.Encoders
+import app.pakka.demo.VirtualAc
+import app.pakka.pairing.BeepCalibration
+import app.pakka.ui.setup.PairingScreen
 import app.pakka.input.KeyRouter
 import java.time.Instant
 import java.time.ZoneId
@@ -104,6 +108,7 @@ class DockActivity : ComponentActivity() {
         val demo = container.demoMode
         setContent {
             var overlay by remember { mutableStateOf(false) }
+            var pairingOpen by remember { mutableStateOf(false) }
             var galleryOpen by remember { mutableStateOf(gallery) }
             var traces by remember { mutableStateOf(emptyList<String>()) }
             var info by remember { mutableStateOf(debugInfo()) }
@@ -117,11 +122,25 @@ class DockActivity : ComponentActivity() {
                         )
                     }
                 }
+                pairingOpen -> {
+                    val progress by container.pairing.progress.collectAsState()
+                    PairingScreen(
+                        progress, demo = demo, canSend = container.canSend,
+                        onCalibrate = { BeepCalibration.record(container.hub) },
+                        onStart = { brand, on, set -> container.startPairing(brand, on, set) },
+                        onCheckAgain = { on -> container.runner.submit(ActionRequest.CheckPlacement(on)) },
+                        onStop = { container.pairing.stop() },
+                        onClose = { pairingOpen = false; refresh() },
+                    )
+                }
                 overlay -> DebugOverlay(
                     traces, info,
                     onDemo = { container.demoSwitchedOn = it; refresh() },
                     onGallery = { galleryOpen = true },
                     onExport = ::exportTrace,
+                    onPair = { pairingOpen = true },
+                    onForce = { container.forceFamily(it); window.decorView.postDelayed({ refresh() }, 300) },
+                    families = FORCEABLE,
                     onRefresh = refresh,
                     onClose = { overlay = false },
                 )
@@ -148,7 +167,12 @@ class DockActivity : ComponentActivity() {
             Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalTime().withSecond(0).withNano(0).toString() +
                 " (${container.offTime.mode?.name?.lowercase()})"
         },
+        acFamily = container.pairedStore.load()?.let { p ->
+            "${p.id} (" + (if (p.forced) "forced" else "paired, ${p.copies} cop${if (p.copies == 1) "y" else "ies"}") + ")"
+        } ?: if (demo()) "${VirtualAc.DEFAULT_FAMILY} (virtual AC default)" else null,
     )
+
+    private fun demo() = container.demoMode
 
     /** FR-TRACE-1: the trace files go out only when the child shares them from the overlay. */
     private fun exportTrace() {
@@ -164,5 +188,8 @@ class DockActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "Dock"
+
+        /** Families the overlay can force: the full-state ones pairing can find too. */
+        val FORCEABLE: List<String> = Encoders.sweepable(Long.MAX_VALUE).map { it.id }
     }
 }

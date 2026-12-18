@@ -16,4 +16,5 @@ data class TapTrace(
     val beepDelayMs: List<Int> = emptyList(), val beepKind: BeepKind? = null,         // onset minus transmit end, per beep heard
     val display: String? = null, val displayMargin: Float? = null,                    // "26", "dark" or "invalid"
     val retries: Int = 0, val thermalHeadroom: Float? = null, val simulated: Boolean = false, val forcedFamily: Boolean = false,
+    val pairing: String? = null,   // a pairing's result: "paired LG p=0.996 probes=3 placement=5/5 copies=1", "unsupported probes=15"
 )

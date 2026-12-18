@@ -16,7 +16,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Collections
 
 /**
- * The AC's beeps through the microphone (FR-VER-1). [arm] opens a VERIFY window on the shared mic before the
+ * The AC's beeps through the microphone (FR-VER-1). [arm] opens a [purpose] window on the shared mic before the
  * transmit and waits [LEAD_MS], so the detector's noise floor is set before the beep can come; [beeps] waits until
  * the frames have covered the window (plus the detector's pulse gap), closes the mic and returns the beeps whose
  * onset falls in it. Frame times are CLOCK_MONOTONIC (`AudioRecord.getTimestamp`), so the IR port's transmit
@@ -27,6 +27,7 @@ class MicBeepSource(
     private val scope: CoroutineScope,
     private val detector: () -> BeepDetector = { ToneOnsetDetector() },
     private val maxMs: Long = 6_000,
+    private val purpose: MicPurpose = MicPurpose.VERIFY,
 ) : BeepSource {
     private class Session(val events: MutableList<BeepEvent>, val heardUpToNs: MutableStateFlow<Long>, val job: Job)
 
@@ -40,7 +41,7 @@ class MicBeepSource(
         val open = CompletableDeferred<Unit>()
         val job = scope.launch {
             try {
-                hub.window(maxMs, MicPurpose.VERIFY) { frames ->
+                hub.window(maxMs, purpose) { frames ->
                     val d = detector()
                     open.complete(Unit)
                     try {

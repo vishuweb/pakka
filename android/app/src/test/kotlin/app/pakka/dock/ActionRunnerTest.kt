@@ -19,7 +19,11 @@ import app.pakka.core.nlu.DayPart
 import app.pakka.core.nlu.IntentGrammar
 import app.pakka.core.nlu.Phrases
 import app.pakka.core.nlu.ToolCall
+import app.pakka.demo.DemoIrPort
 import app.pakka.demo.VirtualAc
+import app.pakka.pairing.PairedAc
+import app.pakka.pairing.PairedAcStore
+import app.pakka.pairing.PairingDriver
 import app.pakka.speech.ListenResult
 import app.pakka.speech.Listener
 import app.pakka.tts.Voice
@@ -43,6 +47,8 @@ import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -440,5 +446,87 @@ class ActionRunnerTest {
         assertEquals(10, trace.size)
         assertEquals(10, trace.count { "\"verify\":\"ACKNOWLEDGED\"" in it && "\"simulated\":true" in it }, trace.joinToString("\n"))
         assertEquals(AcState.COMFORT, ac.state.value)
+    }
+
+    // ---- pairing (A13) -------------------------------------------------------------------------------------------
+
+    private class MemoryStore(var p: PairedAc? = null) : PairedAcStore {
+        override fun load() = p
+        override fun save(p: PairedAc) { this.p = p }
+        override fun clear() { p = null }
+    }
+
+    private class PairRig(val runner: ActionRunner, val ac: VirtualAc, val store: MemoryStore, val trace: MutableList<String>, val port: DemoIrPort)
+
+    private fun TestScope.pairRig(hidden: VirtualAc.Hidden, store: MemoryStore = MemoryStore(), seed: Int = 1): PairRig {
+        val clockNs = { testScheduler.currentTime * 1_000_000L }
+        val ac = VirtualAc(lg, backgroundScope, clock = clockNs, rng = kotlin.random.Random(seed))
+        ac.hide(hidden)
+        val port = DemoIrPort(ac, clock = clockNs, pause = {})
+        val base = LocalDate.of(2026, 12, 18).atTime(14, 0).atZone(zone).toInstant().toEpochMilli()
+        val trace = mutableListOf<String>()
+        val io = StandardTestDispatcher(testScheduler)
+        val runner = ActionRunner(
+            scope = backgroundScope, ir = port, voice = FakeVoice { 0 }, listener = FakeListener(ListenResult.Heard("सो रहा हूँ", ByteArray(0))),
+            grammar = IntentGrammar(Phrases.DEFAULT), planner = null, beeps = port, display = null,
+            alerts = AlertQueue({ Consent.TALKING_REMOTE_ONLY }, NightPolicy(), zone, { "k" }), trace = { trace += it },
+            night = NightPolicy(), clock = { base + testScheduler.currentTime }, zone = zone,
+            home = { store.p?.let { Home(Encoders.byId(it.id), acCopies = it.copies, forced = it.forced) } ?: Home(null) },
+            templates = { VirtualAc.TEMPLATES }, offTimer = FakeOffTimer(), simulated = true, io = io,
+            pairing = PairingDriver(ir = port, beeps = port, io = io, now = clockNs), paired = store, nowNs = clockNs,
+        )
+        return PairRig(runner, ac, store, trace, port)
+    }
+
+    @Test
+    fun aPairingRequestPairsTheHiddenFamilyAndSavesIt() = runTest {
+        val r = pairRig(VirtualAc.Hidden.Random)
+        r.runner.submit(ActionRequest.Pairing(brandHint = null))
+        while (r.trace.isEmpty()) delay(100)
+        val saved = assertNotNull(r.store.p)
+        assertEquals(r.ac.answering!!.id, saved.id)
+        assertFalse(saved.forced)
+        assertEquals(VirtualAc.TEMPLATES, saved.templates)
+        assertEquals(1, saved.copies)
+        val line = r.trace.single()
+        assertTrue("\"path\":\"pairing\"" in line && "\"pairing\":\"paired ${saved.id} " in line && "\"forced_family\":false" in line, line)
+        assertEquals(DockPhase.IDLE, r.runner.phase.value)
+    }
+
+    @Test
+    fun anUnsupportedAcSavesNothing() = runTest {
+        val r = pairRig(VirtualAc.Hidden.None)
+        r.runner.submit(ActionRequest.Pairing(brandHint = null))
+        while (r.trace.isEmpty()) delay(100)
+        assertNull(r.store.p)
+        assertTrue("\"pairing\":\"unsupported " in r.trace.single(), r.trace.single())
+    }
+
+    @Test
+    fun aForcedFamilyIsSavedAsForcedAndEveryTraceLineSaysSo() = runTest {
+        val r = pairRig(VirtualAc.Hidden.Protocol("GREE"))
+        r.runner.submit(ActionRequest.ForceFamily("GREE"))
+        while (r.trace.isEmpty()) delay(100)
+        assertEquals(PairedAc("GREE", forced = true, templates = emptyMap()), r.store.p)
+        assertTrue("\"path\":\"forced_family\"" in r.trace[0] && "\"forced_family\":true" in r.trace[0], r.trace[0])
+        launch { r.runner.phase.first { it == DockPhase.READBACK }; delay(1_000); r.runner.taps.emit(TapAction.YES) }
+        r.runner.submit(ActionRequest.Tap)
+        while (r.trace.size < 2) delay(100)
+        assertTrue("\"verify\":\"ACKNOWLEDGED\"" in r.trace[1] && "\"forced_family\":true" in r.trace[1], r.trace[1])
+        r.runner.submit(ActionRequest.ForceFamily(null))
+        while (r.trace.size < 3) delay(100)
+        assertNull(r.store.p)
+    }
+
+    @Test
+    fun twoCopiesSendEachFrameTwiceAtLeastHundredMsApart() = runTest {
+        val r = pairRig(VirtualAc.Hidden.Protocol("LG"), MemoryStore(PairedAc("LG", forced = false, templates = VirtualAc.TEMPLATES, copies = 2)))
+        launch { r.runner.phase.first { it == DockPhase.READBACK }; delay(1_000); r.runner.taps.emit(TapAction.YES) }
+        r.runner.submit(ActionRequest.Tap)
+        while (r.trace.isEmpty()) delay(100)
+        val starts = Regex("\"tx_start_ms\":\\[(\\d+),(\\d+)]").find(r.trace.single())!!.groupValues
+        val ends = Regex("\"tx_end_ms\":\\[(\\d+),(\\d+)]").find(r.trace.single())!!.groupValues
+        assertTrue(starts[2].toLong() - ends[1].toLong() >= 100, r.trace.single())
+        assertTrue("\"verify\":\"ACKNOWLEDGED\"" in r.trace.single(), r.trace.single())
     }
 }

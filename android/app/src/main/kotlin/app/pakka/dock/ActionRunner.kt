@@ -11,6 +11,7 @@ import app.pakka.core.input.DockPhase
 import app.pakka.core.input.TapAction
 import app.pakka.core.input.TapOffer
 import app.pakka.core.ir.AcEncoder
+import app.pakka.core.ir.Encoders
 import app.pakka.core.ir.IrPattern
 import app.pakka.core.ir.IrPort
 import app.pakka.core.ir.TxTiming
@@ -29,6 +30,7 @@ import app.pakka.core.nlu.ReadBack
 import app.pakka.core.nlu.Understood
 import app.pakka.core.nlu.Validation
 import app.pakka.core.nlu.Validator
+import app.pakka.core.pairing.PairingResult
 import app.pakka.core.privacy.Receipt
 import app.pakka.core.safety.RateLimiter
 import app.pakka.core.trace.TapTrace
@@ -41,6 +43,10 @@ import app.pakka.core.verify.RetryPolicy
 import app.pakka.core.verify.Verifier
 import app.pakka.core.verify.VerifyWindow
 import app.pakka.core.verify.expectedBeep
+import app.pakka.pairing.PairedAc
+import app.pakka.pairing.PairedAcStore
+import app.pakka.pairing.PairingDriver
+import app.pakka.pairing.Placement
 import app.pakka.speech.ListenResult
 import app.pakka.speech.Listener
 import app.pakka.tts.Voice
@@ -66,6 +72,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.Locale
 
 /**
  * The hero path (spec A2): tap → listen → understand → read-back → yes → full-state IR → verify → spoken result
@@ -100,6 +107,9 @@ class ActionRunner(
     private val resultHoldMs: Long = 30_000,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val idleTickMs: Long = 60_000,
+    private val pairing: PairingDriver? = null,
+    private val paired: PairedAcStore? = null,
+    private val nowNs: () -> Long = System::nanoTime,
 ) {
     private val requests = Channel<ActionRequest>(Channel.UNLIMITED)
 
@@ -177,7 +187,9 @@ class ActionRunner(
             when (r) {
                 ActionRequest.Tap -> tap(t)
                 ActionRequest.OffTime -> offTime(t)
-                is ActionRequest.Pairing -> t.path = "pairing"   // A13
+                is ActionRequest.Pairing -> pair(r, t)
+                is ActionRequest.ForceFamily -> force(r, t)
+                is ActionRequest.CheckPlacement -> checkPlacement(r, t)
             }
         } catch (e: CancellationException) {
             throw e
@@ -186,6 +198,7 @@ class ActionRunner(
             t.error = e.javaClass.simpleName
             toIdle()
         }
+        t.forced = runCatching { home().forced }.getOrDefault(false)
         trace.write(TraceJson.encode(t.build(clock(), simulated)))
     }
 
@@ -391,14 +404,12 @@ class ActionRunner(
                 break
             }
             beeps.arm()
-            val tx = transmit(frame)
+            val tx = transmitCopies(frame, home().acCopies, t)
             val ev: Evidence
             if (tx == null || !tx.ok) {
                 ev = Evidence(beep = null, errorBeep = false, display = null, soundChange = null)
                 level = OutcomeLevel.FAILED
             } else {
-                t.txStartMs += tx.startNs / 1_000_000
-                t.txEndMs += tx.endNs / 1_000_000
                 val heard = beeps.beeps(tx.endNs, verify.toMs.toLong()).filter { verify.contains(tx.endNs, it.onsetNs) }
                 heard.forEach { t.beepDelayMs += ((it.onsetNs - tx.endNs) / 1_000_000).toInt() }
                 val kinds = heard.mapNotNull { classifier.classify(it) }
@@ -421,6 +432,99 @@ class ActionRunner(
         if (level == OutcomeLevel.VERIFIED || level == OutcomeLevel.ACKNOWLEDGED) lastConfirmed = step.target
         if (level != OutcomeLevel.FAILED) acOff = !step.target.power
         return level
+    }
+
+    /**
+     * The frame [copies] times (FR-PAIR-9: 2 after a 3–4/5 placement check), each copy ≥ [COPY_GAP_MS] after the last
+     * ended. Returns the last copy's timing (verification counts from its end), or null if none went out.
+     */
+    private suspend fun transmitCopies(p: IrPattern, copies: Int, t: TraceLine): TxTiming? {
+        var last: TxTiming? = null
+        for (i in 0 until copies.coerceIn(1, 2)) {
+            last?.let { prev ->
+                val waitMs = (prev.endNs + COPY_GAP_MS * 1_000_000L - nowNs() + 999_999) / 1_000_000L
+                if (waitMs > 0) delay(waitMs)
+            }
+            val tx = transmit(p)
+            if (tx == null || !tx.ok) return last ?: tx
+            t.txStartMs += tx.startNs / 1_000_000
+            t.txEndMs += tx.endNs / 1_000_000
+            last = tx
+        }
+        return last
+    }
+
+    // ---- pairing (A13) -------------------------------------------------------------------------------------------
+
+    /**
+     * FR-PAIR-2 to -9, on the queue so no command interleaves with the probes; taps are ignored meanwhile. Pairing's
+     * frames don't count against the rate limit (FR-SAFE-4 is about commands; a sweep alone is ~10 frames). A found
+     * family is saved with the learned beeps, and 2 copies after a 3–4/5 placement check.
+     */
+    private suspend fun pair(r: ActionRequest.Pairing, t: TraceLine) {
+        t.path = "pairing"
+        val d = pairing ?: return toIdle()
+        show(DockPhase.SETUP_NEEDED, DockUiState.Sending(DeviceGlyph.AC, null))
+        val o = d.pair(r.brandHint, r.acWasOn, r.setTemplate)
+        o.txStartNs.forEach { t.txStartMs += it / 1_000_000 }
+        o.txEndNs.forEach { t.txEndMs += it / 1_000_000 }
+        t.verify = o.confirm
+        val res = o.result
+        t.pairing = when (res) {
+            is PairingResult.Paired -> {
+                val copies = if (o.placement?.verdict == Placement.TILT) 2 else 1
+                paired?.save(PairedAc(res.id, forced = false, templates = o.templates, copies = copies))
+                lastConfirmed = null
+                lastSent = null
+                acOff = !r.acWasOn
+                "paired ${res.id} p=${"%.3f".format(Locale.ROOT, res.p)} probes=${o.probes}" +
+                    (o.placement?.let { " placement=${it.beeps}/${it.sends}" } ?: "") + " copies=$copies"
+            }
+            PairingResult.Unsupported -> "unsupported probes=${o.probes}"
+            is PairingResult.Aborted -> "aborted ${res.reason} probes=${o.probes}"
+        }
+        toIdle()
+    }
+
+    /** A13 Step 3b: a family picked by hand (debug overlay). The trace says `forced_family` from now on. */
+    private fun force(r: ActionRequest.ForceFamily, t: TraceLine) {
+        t.path = "forced_family"
+        val store = paired ?: return
+        val id = r.id
+        if (id == null) {
+            store.clear()
+            t.pairing = "forgotten"
+        } else {
+            Encoders.byId(id)   // an unknown id fails here, before anything is saved
+            val old = store.load()
+            store.save(PairedAc(id, forced = true, templates = old?.templates.orEmpty(), copies = old?.copies ?: 1))
+            t.pairing = "forced $id"
+        }
+        lastConfirmed = null
+        lastSent = null
+    }
+
+    /** FR-PAIR-9 again, after the dock was tilted or moved: 5/5 sends one copy, 3–4/5 two, ≤ 2/5 leaves it as it was. */
+    private suspend fun checkPlacement(r: ActionRequest.CheckPlacement, t: TraceLine) {
+        t.path = "placement"
+        val d = pairing ?: return toIdle()
+        val store = paired ?: return toIdle()
+        val p = store.load() ?: return toIdle()
+        show(DockPhase.SETUP_NEEDED, DockUiState.Sending(DeviceGlyph.AC, null))
+        val o = d.checkPlacement(p.id, r.acWasOn)
+        o.txStartNs.forEach { t.txStartMs += it / 1_000_000 }
+        o.txEndNs.forEach { t.txEndMs += it / 1_000_000 }
+        val copies = when (o.placement?.verdict) {
+            Placement.GOOD -> 1
+            Placement.TILT -> 2
+            else -> p.copies
+        }
+        if (copies != p.copies) store.save(p.copy(copies = copies))
+        t.pairing = "placement " + (o.placement?.let { "${it.beeps}/${it.sends}" } ?: "stopped") + " copies=$copies"
+        lastConfirmed = null
+        lastSent = null
+        acOff = !r.acWasOn
+        toIdle()
     }
 
     /** FR-AC-5: one call per frame; the documented exceptions are a failed send, never a crash. */
@@ -507,6 +611,8 @@ class ActionRunner(
         var retries = 0
         var rateLimited = false
         var error: String? = null
+        var pairing: String? = null
+        var forced = false
 
         fun display(d: DisplayRead?) {
             display = when (d) {
@@ -524,11 +630,13 @@ class ActionRunner(
             readback = readback, confirm = confirm, irMs = irMs, verify = verify, totalMs = nowMs - tapTs,
             txStartMs = txStartMs, txEndMs = txEndMs, beepDelayMs = beepDelayMs, beepKind = beepKind,
             display = display, displayMargin = displayMargin, retries = retries, simulated = simulated,
+            forcedFamily = forced, pairing = pairing,
         )
     }
 
     private companion object {
         const val TAG = "Runner"
         const val DISPLAY_AFTER_NS = 500_000_000L   // FR-VER-2: 0.5–3 s after the transmit
+        const val COPY_GAP_MS = 100L
     }
 }

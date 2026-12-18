@@ -1,5 +1,6 @@
 package app.pakka.dock
 
+import app.pakka.core.audio.dsp.BeepTemplate
 import app.pakka.core.ir.AcEncoder
 import app.pakka.core.ir.tv.TvEncoder
 import app.pakka.core.model.DisplayRead
@@ -13,8 +14,17 @@ sealed interface ActionRequest {
     /** The off-time alarm fired (A10 Step 4). */
     data object OffTime : ActionRequest
 
-    /** Pairing (A13). */
-    data class Pairing(val brandHint: String?) : ActionRequest
+    /**
+     * Pairing (A13). [acWasOn]: the child's answer to "is the AC on now?", so it can be put back (the display reading,
+     * A11, will replace the question). [setTemplate]: the SET beep learned from the remote's presses, if any.
+     */
+    data class Pairing(val brandHint: String?, val acWasOn: Boolean = false, val setTemplate: BeepTemplate? = null) : ActionRequest
+
+    /** FR-PAIR-9 again for the paired AC, after the dock was tilted or moved ("then check again"). */
+    data class CheckPlacement(val acWasOn: Boolean = false) : ActionRequest
+
+    /** Debug overlay (A13 Step 3b): send to this family without pairing; null forgets the AC. Never a pairing result. */
+    data class ForceFamily(val id: String?) : ActionRequest
 }
 
 /** The AC display, read by the camera (A11). Null: no camera or no crop. */
@@ -34,5 +44,8 @@ interface OffTimer {
     fun cancel()
 }
 
-/** The devices paired at setup. TV and fan steps wait for A14; until then they are left out of plans. */
-data class Home(val ac: AcEncoder?, val tv: TvEncoder? = null)
+/**
+ * The devices paired at setup. TV and fan steps wait for A14; until then they are left out of plans. [acCopies]: 2
+ * after a 3–4/5 placement check (FR-PAIR-9). [forced]: the AC family was picked by hand, not paired.
+ */
+data class Home(val ac: AcEncoder?, val tv: TvEncoder? = null, val acCopies: Int = 1, val forced: Boolean = false)
