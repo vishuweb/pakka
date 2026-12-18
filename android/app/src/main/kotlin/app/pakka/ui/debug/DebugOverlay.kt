@@ -39,6 +39,7 @@ data class DebugInfo(
     val offTime: String?,
     val acFamily: String? = null,   // "LG (paired, 1 copy)", "GREE (forced)"; null: none
     val ir: String? = null,         // "longest frame 500 ms (inferred) · lag 3.2 ms"; null in demo mode
+    val alerts: String = "off (talking remote only)",
 )
 
 /**
@@ -55,6 +56,7 @@ fun DebugOverlay(
     onPair: () -> Unit,
     onBench: () -> Unit,
     onForce: (String?) -> Unit,
+    onAlerts: () -> Unit,
     families: List<String>,
     onRefresh: () -> Unit,
     onClose: () -> Unit,
@@ -91,6 +93,8 @@ fun DebugOverlay(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("AC: ${info.acFamily ?: "not paired"}", 14)
             Button("Pair the AC", onPair)
+            Text("Alerts: ${info.alerts}", 14)
+            Button("Alerts", onAlerts)
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Force a family:", 13)
@@ -143,6 +147,6 @@ private fun DebugOverlayPreview() {
             "{\"tap_ts\":1797582600000,\"path\":\"grammar\",\"readback\":\"ac n26 haan_ho_to_button\",\"ir_ms\":51,\"verify\":\"ACKNOWLEDGED\",\"total_ms\":9200,\"beep_delay_ms\":[300],\"retries\":0,\"simulated\":true}",
         ),
         info = DebugInfo(0.31f, demoActive = true, demoSwitchedOn = false, hasIrEmitter = false, offTime = "04:00", acFamily = "VOLTAS (paired, 1 copy)"),
-        onDemo = {}, onGallery = {}, onExport = {}, onPair = {}, onBench = {}, onForce = {}, families = listOf("LG", "VOLTAS", "GREE"), onRefresh = {}, onClose = {},
+        onDemo = {}, onGallery = {}, onExport = {}, onPair = {}, onBench = {}, onForce = {}, onAlerts = {}, families = listOf("LG", "VOLTAS", "GREE"), onRefresh = {}, onClose = {},
     )
 }

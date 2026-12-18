@@ -8,8 +8,14 @@ import app.pakka.audio.AndroidRecorder
 import app.pakka.audio.AudioHub
 import app.pakka.audio.MicBeepSource
 import app.pakka.audio.MicPurpose
+import app.pakka.alerts.AlertSender
+import app.pakka.alerts.AlertSettings
+import app.pakka.alerts.HomeLabel
+import app.pakka.alerts.QueueStore
+import app.pakka.alerts.RelayAccount
+import app.pakka.alerts.RelayClient
 import app.pakka.core.alerts.AlertQueue
-import app.pakka.core.alerts.Consent
+import app.pakka.core.alerts.FaultType
 import app.pakka.core.audio.dsp.BeepTemplate
 import app.pakka.core.ir.Encoders
 import app.pakka.core.ir.IrPort
@@ -52,6 +58,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.ZoneId
 import java.util.UUID
@@ -60,7 +68,8 @@ import java.util.UUID
  * Hand-written dependency container. On an IR phone outside demo mode frames go to the emitter through
  * [AndroidIrPort] (A4); until an AC is paired, a plan has no AC and the dock says what it can do (V23). The paired
  * AC (A13: its family, learned beeps and copies) is kept in prefs; in demo mode the virtual AC answers that family.
- * Alert consent is talking-remote-only until A16.
+ * Alerts (A15): off (talking remote only) until the home is registered on the relay and the parent approves a type;
+ * the queue is kept on disk and drained every 30 s.
  */
 class AppContainer(val context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -199,6 +208,54 @@ class AppContainer(val context: Context) {
         return Home(ac = id?.let { runCatching { Encoders.byId(it) }.getOrNull() }, acCopies = p?.copies ?: 1, forced = p?.forced == true)
     }
 
+    val alertSettings: AlertSettings by lazy { AlertSettings(context) }
+
+    val relay: RelayClient by lazy { RelayClient({ alertSettings.relayUrl }, { alertSettings.account()?.registration?.deviceToken }) }
+
+    private val queueStore: QueueStore by lazy { QueueStore(File(context.filesDir, "alerts.jsonl")) }
+
+    val alertQueue: AlertQueue by lazy {
+        AlertQueue({ alertSettings.consent() }, night, zone, { UUID.randomUUID().toString() }).also { it.restore(queueStore.load()) }
+    }
+
+    val alertSender: AlertSender by lazy {
+        AlertSender(alertQueue, relay, queueStore, consent = { alertSettings.consent() }, clock = System::currentTimeMillis, log = { Log.i("Alerts", it) })
+            .also { it.start(appScope, Dispatchers.IO) }
+    }
+
+    /** Alerts screen: registers this home on the relay (the label only). Returns what to show. */
+    suspend fun registerHome(label: HomeLabel, url: String, bot: String?): String = withContext(Dispatchers.IO) {
+        // Android refuses plain http by default; the device token goes only over https.
+        if (!url.trim().startsWith("https://")) return@withContext "Use an https:// relay address."
+        alertSettings.relayUrl = url
+        alertSettings.botName = bot
+        val reg = relay.register(label) ?: return@withContext "The relay didn't register this home. Check the address and the data connection."
+        if (!alertSettings.save(RelayAccount(label, reg))) return@withContext "Couldn't store the device token safely; nothing was saved."
+        "Registered. Now read each alert to the parent."
+    }
+
+    /** Alerts screen: the parent's tap. The relay is told first; the phone changes only if the relay took it. */
+    suspend fun setAllowed(types: Set<FaultType>): String = withContext(Dispatchers.IO) {
+        val homeId = alertSettings.account()?.registration?.homeId ?: return@withContext "Register first."
+        if (!relay.putConsent(homeId, types)) return@withContext "The relay didn't take the change; nothing changed. Try again."
+        alertSettings.allowed = types
+        alertSender.drain()
+        "Saved."
+    }
+
+    /** Alerts off: the relay deletes the home (best effort), the phone forgets it, and what waits is dropped. */
+    suspend fun alertsOff(): String = withContext(Dispatchers.IO) {
+        val deleted = alertSettings.account()?.registration?.homeId?.let { relay.deleteHome(it) } ?: true
+        alertSettings.clear()
+        alertSender.drain()
+        if (deleted) "Alerts are off. Nothing is sent." else "Alerts are off on this phone and nothing is sent. The relay couldn't be reached to delete this home."
+    }
+
+    /** At app start: loads the saved queue and starts the drain off the main thread (alerts saved before a restart go out). */
+    fun startAlerts() {
+        appScope.launch(Dispatchers.IO) { alertSender }
+    }
+
     val runner: ActionRunner by lazy {
         val demo = demoMode
         ActionRunner(
@@ -210,7 +267,7 @@ class AppContainer(val context: Context) {
             planner = null,   // A12
             beeps = beepSource,
             display = null,   // A11
-            alerts = AlertQueue({ Consent.TALKING_REMOTE_ONLY }, night, zone, { UUID.randomUUID().toString() }),   // A16 sets consent
+            alerts = alertQueue,
             trace = TraceWriter { traceFile.write(it); Log.i("Trace", it) },
             night = night,
             clock = System::currentTimeMillis,
@@ -221,6 +278,7 @@ class AppContainer(val context: Context) {
             simulated = demo,
             pairing = pairing,
             paired = pairedStore,
+            sendAlert = { alertSender.trySend(it) },
         )
     }
 

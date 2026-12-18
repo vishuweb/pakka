@@ -45,6 +45,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import app.pakka.pairing.BeepCalibration
+import app.pakka.ui.setup.AlertsView
+import app.pakka.ui.setup.ConsentScreen
 import app.pakka.ui.setup.PairingScreen
 import app.pakka.input.KeyRouter
 import java.time.Instant
@@ -116,6 +118,8 @@ class DockActivity : ComponentActivity() {
             var overlay by remember { mutableStateOf(false) }
             var pairingOpen by remember { mutableStateOf(false) }
             var benchOpen by remember { mutableStateOf(false) }
+            var alertsOpen by remember { mutableStateOf(false) }
+            var alertsView by remember { mutableStateOf<AlertsView?>(null) }
             var irInfo by remember { mutableStateOf(irInfo()) }
             var galleryOpen by remember { mutableStateOf(gallery) }
             var traces by remember { mutableStateOf(emptyList<String>()) }
@@ -141,6 +145,16 @@ class DockActivity : ComponentActivity() {
                     onCap = { container.setIrCap(it); irInfo = irInfo() },
                     onClose = { benchOpen = false; refresh() },
                 )
+                alertsOpen -> alertsView?.let { v ->
+                    val reload: suspend () -> Unit = { alertsView = withContext(Dispatchers.IO) { alertsView() } }
+                    ConsentScreen(
+                        v,
+                        onRegister = { label, url, bot -> container.registerHome(label, url, bot).also { reload() } },
+                        onAllowed = { types -> container.setAllowed(types).also { reload() } },
+                        onOff = { container.alertsOff().also { reload() } },
+                        onClose = { alertsOpen = false; refresh() },
+                    )
+                }
                 pairingOpen -> {
                     val progress by container.pairing.progress.collectAsState()
                     PairingScreen(
@@ -160,6 +174,7 @@ class DockActivity : ComponentActivity() {
                     onPair = { pairingOpen = true },
                     onBench = { irInfo = irInfo(); benchOpen = true },
                     onForce = { container.forceFamily(it); window.decorView.postDelayed({ refresh() }, 300) },
+                    onAlerts = { alertsView = alertsView(); alertsOpen = true },
                     families = FORCEABLE,
                     onRefresh = refresh,
                     onClose = { overlay = false },
@@ -194,7 +209,17 @@ class DockActivity : ComponentActivity() {
             "longest frame ${container.irCapUs / 1000} ms" + (if (container.irCapInferredAtStart) " (inferred)" else "") +
                 " · lag " + (container.irReturnLagNs?.let { String.format(Locale.ROOT, "%.1f ms", it / 1e6) } ?: "not measured")
         },
+        alerts = container.alertSettings.account()?.let { a ->
+            val n = container.alertSettings.allowed.size
+            val waiting = container.alertQueue.snapshot().size
+            "${a.label.name} · $n type${if (n == 1) "" else "s"} approved" + (if (waiting > 0) " · $waiting waiting" else "")
+        } ?: "off (talking remote only)",
     )
+
+    private fun alertsView(): AlertsView {
+        val s = container.alertSettings
+        return AlertsView(s.relayUrl, s.botName, s.account(), s.allowed, container.alertQueue.snapshot().size)
+    }
 
     /** The bench's view of the emitter and the port's settings; the longest frame shown is the one saved for next start. */
     private fun irInfo() = IrInfo(

@@ -3,6 +3,7 @@ package app.pakka.dock
 import android.util.Log
 import app.pakka.core.alerts.AlertQueue
 import app.pakka.core.alerts.FaultType
+import app.pakka.core.alerts.PendingAlert
 import app.pakka.core.audio.BeepKind
 import app.pakka.core.audio.dsp.BeepClassifier
 import app.pakka.core.audio.dsp.BeepTemplate
@@ -59,6 +60,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -110,6 +112,7 @@ class ActionRunner(
     private val pairing: PairingDriver? = null,
     private val paired: PairedAcStore? = null,
     private val nowNs: () -> Long = System::nanoTime,
+    private val sendAlert: (suspend (PendingAlert) -> Boolean)? = null,
 ) {
     private val requests = Channel<ActionRequest>(Channel.UNLIMITED)
 
@@ -342,8 +345,8 @@ class ActionRunner(
         }
         if (level == OutcomeLevel.FAILED) {
             val alert = alerts.raise(FaultType.AC_NOT_RESPONDING, clock())
-            val state = if (alert == null) VoiceLines.Alert.OFF else VoiceLines.Alert.QUEUED
             showResult(DockUiState.Failed(if (target.power) DeviceGlyph.AC else DeviceGlyph.AC_OFF))
+            val state = alertState(alert)
             voice.say(
                 when {
                     !target.power -> VoiceLines.offFailed(state, isNight())
@@ -379,11 +382,25 @@ class ActionRunner(
         if (level == OutcomeLevel.FAILED) {
             val alert = alerts.raise(FaultType.AC_NOT_RESPONDING, clock())
             showResult(DockUiState.Failed(DeviceGlyph.AC_OFF))
-            if (speak) voice.say(VoiceLines.offFailed(if (alert == null) VoiceLines.Alert.OFF else VoiceLines.Alert.QUEUED, night = false))
+            val state = alertState(alert)
+            if (speak) voice.say(VoiceLines.offFailed(state, night = false))
             return
         }
         if (speak && level == OutcomeLevel.ACKNOWLEDGED) voice.say(VoiceLines.offAcknowledged())
         toIdle()
+    }
+
+    /**
+     * The alert bracket of V12/V13 (UI-UX §5.2): DELIVERED only if the relay took the alert within [ALERT_WAIT_MS];
+     * QUEUED if it is still on its way (it keeps trying in the background) or waits for 06:00; OFF without consent.
+     */
+    private suspend fun alertState(alert: PendingAlert?): VoiceLines.Alert {
+        if (alert == null) return VoiceLines.Alert.OFF
+        val send = sendAlert ?: return VoiceLines.Alert.QUEUED
+        if (alert.dueMs > clock()) return VoiceLines.Alert.QUEUED
+        val job = scope.async(io) { runCatching { send(alert) }.getOrDefault(false) }
+        val ok = withTimeoutOrNull(ALERT_WAIT_MS) { job.await() } == true
+        return if (ok) VoiceLines.Alert.DELIVERED else VoiceLines.Alert.QUEUED
     }
 
     // ---- one AC command, verified, with at most one retry --------------------------------------------------------
@@ -638,5 +655,6 @@ class ActionRunner(
         const val TAG = "Runner"
         const val DISPLAY_AFTER_NS = 500_000_000L   // FR-VER-2: 0.5–3 s after the transmit
         const val COPY_GAP_MS = 100L
+        const val ALERT_WAIT_MS = 5_000L
     }
 }

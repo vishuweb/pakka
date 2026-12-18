@@ -3,6 +3,7 @@ package app.pakka.dock
 import app.pakka.core.alerts.AlertQueue
 import app.pakka.core.alerts.Consent
 import app.pakka.core.alerts.FaultType
+import app.pakka.core.alerts.PendingAlert
 import app.pakka.core.audio.BeepEvent
 import app.pakka.core.audio.BeepKind
 import app.pakka.core.audio.dsp.Synth
@@ -119,6 +120,7 @@ class ActionRunnerTest {
         display: DisplaySource? = null,
         answers: Boolean = true,
         planner: Planner? = null,
+        sendAlert: (suspend (PendingAlert) -> Boolean)? = null,
     ) {
         val base = LocalDate.of(2026, 12, 18).atTime(at).atZone(zone).toInstant().toEpochMilli()
         val clock = { base + scope.testScheduler.currentTime }
@@ -145,7 +147,7 @@ class ActionRunnerTest {
             grammar = IntentGrammar(Phrases.DEFAULT), planner = planner, beeps = beeps, display = display,
             alerts = alerts, trace = { trace += it }, night = NightPolicy(), clock = clock, zone = zone,
             home = { Home(ac = lg) }, templates = { VirtualAc.TEMPLATES }, offTimer = offTimer,
-            io = StandardTestDispatcher(scope.testScheduler),
+            io = StandardTestDispatcher(scope.testScheduler), sendAlert = sendAlert,
         )
         val listen = listener
 
@@ -279,6 +281,39 @@ class ActionRunnerTest {
         assertEquals(listOf(FaultType.AC_NOT_RESPONDING), r.alerts.snapshot().map { it.type })
         assertEquals(DockUiState.Failed(DeviceGlyph.AC), r.states.last { it !is DockUiState.IdleDay })
         assertTrue("\"retries\":1" in r.trace.single(), r.trace.single())
+    }
+
+    @Test
+    fun theAlertLineSaysToldOnlyWhenTheRelayTookItWithinFiveSeconds() = runTest {
+        val sent = mutableListOf<PendingAlert>()
+        val r = Rig(this, LocalTime.of(21, 30), answers = false, sendAlert = { sent += it; delay(1_200); true })
+        r.yesAfterReadBackStarts(this, 3_000)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(VoiceLines.v12(26, VoiceLines.Alert.DELIVERED), r.voice.said.last())
+        assertEquals(listOf(FaultType.AC_NOT_RESPONDING), sent.map { it.type })
+    }
+
+    @Test
+    fun aRelayThatTakesLongerThanFiveSecondsOrRefusesGivesWillBeTold() = runTest {
+        for (send in listOf<suspend (PendingAlert) -> Boolean>({ delay(6_000); true }, { false })) {
+            val r = Rig(this, LocalTime.of(21, 30), answers = false, sendAlert = send)
+            r.yesAfterReadBackStarts(this, 3_000)
+            r.runner.submit(ActionRequest.Tap)
+            r.done(1)
+            assertEquals(VoiceLines.v12(26, VoiceLines.Alert.QUEUED), r.voice.said.last())
+        }
+    }
+
+    @Test
+    fun atNightTheAlertIsNotSentNowAndTheLineSaysMorning() = runTest {
+        val sent = mutableListOf<PendingAlert>()
+        val r = Rig(this, LocalTime.of(23, 30), answers = false, sendAlert = { sent += it; true })
+        r.yesAfterReadBackStarts(this, 3_000)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertTrue(sent.isEmpty(), "a night alert waits for 06:00")
+        assertEquals(VoiceLines.v13(true), r.voice.said.last())
     }
 
     @Test
