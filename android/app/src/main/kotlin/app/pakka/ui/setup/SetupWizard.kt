@@ -54,6 +54,7 @@ fun SetupWizard(
     onPair: () -> Unit,
     onCrop: () -> Unit,
     onAlerts: () -> Unit,
+    onDrill: () -> Unit,
     onFinish: () -> Unit,
 ) {
     // The step lives in the activity, so the wizard resumes where it was after pairing, crop or alerts.
@@ -124,6 +125,7 @@ fun SetupWizard(
                     Button("Pair the AC", onPair)
                     Button("Display check", onCrop)
                     Button("Alerts", onAlerts)
+                    Button("Power-cut check", onDrill)
                 }
                 Text("Each can be done now or later from the dock (long press). Without pairing, the dock asks for it.", 14, color = SetupColors.inkSoft)
                 Primary("Finish: go to the dock", onFinish)
@@ -202,5 +204,5 @@ private fun Chip(label: String, on: Boolean, onClick: () -> Unit) =
 @Preview(widthDp = 380, heightDp = 800)
 @Composable
 private fun SetupWizardPreview() {
-    SetupWizard(SetupStep.ABOUT, {}, false, 0, null, {}, {}, {}, {}, {}, {})
+    SetupWizard(SetupStep.ABOUT, {}, false, 0, null, {}, {}, {}, {}, {}, {}, {})
 }

@@ -47,6 +47,11 @@ object VoiceLines {
 
     fun v14(): List<Clip> = listOf(p("ac_screen_nahi_dikh"), HAAN)
     fun v16(): List<Clip> = listOf(p("bijli_aa_gayi"), p("ac_ne_beep_kiya"))
+    /**
+     * FR-PWR-4's announce at 4:30, 30 s before the resend: "Bijli aa gayi. AC 24 pe chalega." V17 says "in 5 minutes",
+     * which is only right at power return, so the announce uses its clips without the time.
+     */
+    fun restoreAnnounce(temp: Int): List<Clip> = listOf(p("bijli_aa_gayi"), p("ac"), Clip.Num(temp), p("pe_chalega"))
     fun v17(temp: Int): List<Clip> = listOf(p("bijli_aa_gayi"), p("paanch_minute_baad_ac"), Clip.Num(temp), p("pe_chalega"))
     fun v18(on: Boolean): List<Clip> = listOf(p(if (on) "chup_on" else "chup_off"))
     fun v20(temp: Int): List<Clip> = listOf(p("mic_band_hai"), Clip.Num(temp), p("bheja_hai"), p("mic_band_isliye"))

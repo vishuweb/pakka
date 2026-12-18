@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,6 +60,7 @@ import app.pakka.ui.dock.StatesGallery
 import app.pakka.ui.setup.AlertsView
 import app.pakka.ui.setup.ConsentScreen
 import app.pakka.ui.setup.CropScreen
+import app.pakka.ui.setup.DrillScreen
 import app.pakka.ui.setup.MicDisclosure
 import app.pakka.ui.setup.PairingScreen
 import app.pakka.ui.setup.SetupWizard
@@ -67,6 +69,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -82,7 +85,8 @@ class DockActivity : ComponentActivity() {
             this,
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T = DockViewModel(container.runner) as T
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    DockViewModel(container.runner, onPress = { container.powerRestore.tap() }) as T
             },
         )[DockViewModel::class.java]
     }
@@ -148,6 +152,9 @@ class DockActivity : ComponentActivity() {
         val gallery = debuggable && intent.getBooleanExtra("gallery", false)
         // A16: the microphone is asked for only from its disclosure (FR-PRIV-5), in the setup wizard or alone after it.
         micGranted.value = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        // A10: the dock service and the power watcher (started here too, in case the service is refused).
+        runCatching { startService(Intent(this, DockService::class.java)) }.onFailure { Log.w(TAG, "dock service not started", it) }
+        container.powerWatcher.start()
         val demo = container.demoMode
         cameraGranted.value = displayCamera.hasPermission()
         container.startModel()
@@ -159,6 +166,7 @@ class DockActivity : ComponentActivity() {
             var benchOpen by remember { mutableStateOf(false) }
             var alertsOpen by remember { mutableStateOf(false) }
             var cropOpen by remember { mutableStateOf(false) }
+            var drillOpen by remember { mutableStateOf(false) }
             var testSetOn by remember { mutableStateOf(container.testSet?.on() == true) }
             var start by remember { mutableStateOf(SetupFlow.start(container.setup.done(), micGranted.value)) }
             var setupStep by rememberSaveable { mutableStateOf(SetupStep.ABOUT) }
@@ -188,6 +196,15 @@ class DockActivity : ComponentActivity() {
                     onCap = { container.setIrCap(it); irInfo = irInfo() },
                     onClose = { benchOpen = false; refresh() },
                 )
+                drillOpen -> {
+                    val state by container.powerRestore.drillState.collectAsState()
+                    val scope = rememberCoroutineScope()
+                    DrillScreen(
+                        passed = state.let { container.powerDrill.passed() }, state = state,
+                        onStart = { scope.launch { runCatching { container.powerRestore.drill() } } },
+                        onClose = { container.powerRestore.stopDrill(); drillOpen = false; refresh() },
+                    )
+                }
                 cropOpen -> {
                     val setup = remember { CropSetup(displayCamera, container.displayReader) }
                     var status by remember { mutableStateOf(container.displayReader.status()) }
@@ -234,6 +251,7 @@ class DockActivity : ComponentActivity() {
                     onForce = { container.forceFamily(it); window.decorView.postDelayed({ refresh() }, 300) },
                     onAlerts = { alertsView = alertsView(); alertsOpen = true },
                     onCrop = { cropOpen = true },
+                    onDrill = { drillOpen = true },
                     onSetup = { container.setup.reset(); setupStep = SetupStep.ABOUT; start = SetupFlow.Start.WIZARD; overlay = false },
                     onTestSet = { on ->
                         container.testSet?.let { if (on) it.switchOn() else it.switchOff() }
@@ -263,6 +281,7 @@ class DockActivity : ComponentActivity() {
                     onPair = { pairingOpen = true },
                     onCrop = { cropOpen = true },
                     onAlerts = { alertsView = alertsView(); alertsOpen = true },
+                    onDrill = { drillOpen = true },
                     onFinish = { container.setup.finish(System.currentTimeMillis()); start = SetupFlow.Start.DOCK; refresh() },
                 )
                 start == SetupFlow.Start.MIC_ONLY -> MicDisclosure(

@@ -33,6 +33,7 @@ import app.pakka.core.nlu.Understood
 import app.pakka.core.nlu.Validation
 import app.pakka.core.nlu.Validator
 import app.pakka.core.pairing.PairingResult
+import app.pakka.core.power.RestoreAction
 import app.pakka.core.privacy.Receipt
 import app.pakka.core.safety.RateLimiter
 import app.pakka.core.trace.TapTrace
@@ -56,6 +57,10 @@ import app.pakka.tts.VoiceLines
 import app.pakka.ui.dock.DeviceGlyph
 import app.pakka.ui.dock.DockUiState
 import app.pakka.ui.dock.ReceiptView
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -72,10 +77,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.time.Instant
-import java.time.LocalTime
-import java.time.ZoneId
-import java.util.Locale
 
 /**
  * The hero path (spec A2): tap → listen → understand → read-back → yes → full-state IR → verify → spoken result
@@ -127,8 +128,18 @@ class ActionRunner(
     /** True while a typed command (A12 Step 4b) runs, so the dock can label it as typed. */
     val typed: StateFlow<Boolean> = _typed.asStateFlow()
 
+    @Volatile
     private var lastConfirmed: AcState? = null
     private var lastSent: AcState? = null
+
+    /** The off-time the last plan scheduled, until it runs: power-cut recovery re-arms it (FR-PWR-4). */
+    private var scheduledOffMs: Long? = null
+
+    /** The state power-cut recovery last resent; its Final confirms it. */
+    private var restoring: AcState? = null
+
+    /** The AC state last confirmed by a beep or the display, for power-cut recovery (C12's lastConfirmed). */
+    fun confirmedAc(): AcState? = lastConfirmed
     private var acOff = false
 
     private val _ui = MutableStateFlow(idleState())
@@ -200,6 +211,7 @@ class ActionRunner(
                 is ActionRequest.Pairing -> pair(r, t)
                 is ActionRequest.ForceFamily -> force(r, t)
                 is ActionRequest.CheckPlacement -> checkPlacement(r, t)
+                is ActionRequest.Restore -> restore(r, t)
             }
         } catch (e: CancellationException) {
             throw e
@@ -359,6 +371,7 @@ class ActionRunner(
             }
             is Step.AcOffAt -> {
                 offTimer.schedule(s.atEpochMs)
+                scheduledOffMs = s.atEpochMs
                 offAt = s.atEpochMs
             }
             else -> Unit
@@ -413,6 +426,7 @@ class ActionRunner(
     /** The AC's discrete off at the off-time (FR-AC-3). Silent at night (FR-NIGHT-1): nobody tapped. */
     private suspend fun offTime(t: TraceLine) {
         t.path = "offtime"
+        scheduledOffMs = null
         val enc = home().ac ?: return
         val target = (lastSent ?: lastConfirmed ?: AcState.COMFORT).copy(power = false)
         val frame = enc.discreteOff ?: enc.encode(target)
@@ -428,6 +442,66 @@ class ActionRunner(
         }
         if (speak && level == OutcomeLevel.ACKNOWLEDGED) voice.say(VoiceLines.offAcknowledged())
         toIdle()
+    }
+
+    // ---- power-cut recovery (A10 Step 2) -------------------------------------------------------------------------
+
+    /**
+     * One step from the restore machine (C12). Nobody tapped, so it speaks only by day (FR-PWR-5, FR-NIGHT-1) and
+     * needs no yes (the restore was approved at setup). The beep after a resend is heard by the restore's own window,
+     * which sends Final; so the resend has no verify window or retry of its own (the machine retries at 6:00).
+     */
+    private suspend fun restore(r: ActionRequest.Restore, t: TraceLine) {
+        val a = r.a
+        if (r.micMs > 0) {
+            currentReceipt.micMs(r.micMs)
+            _receipt.value = ReceiptView.of(currentReceipt)
+        }
+        t.path = "restore:" + when (a) {
+            is RestoreAction.LogOnly -> a.why.name.lowercase()
+            else -> requireNotNull(a::class.simpleName).lowercase()
+        }
+        val speak = night.mayAnnounce(local(), causedByTap = false)
+        when (a) {
+            RestoreAction.Announce -> {
+                val temp = lastConfirmed?.takeIf { it.power }?.tempC ?: return
+                if (speak) voice.say(VoiceLines.restoreAnnounce(temp))
+            }
+            is RestoreAction.Resend -> {
+                val enc = home().ac ?: return
+                show(DockPhase.SENDING, DockUiState.Sending(DeviceGlyph.AC, a.state.tempC))
+                if (!rate.tryAcquire(clock())) {
+                    t.rateLimited = true
+                    return toIdle()
+                }
+                val tx = transmitCopies(enc.encode(a.state), home().acCopies, t)
+                if (tx == null || !tx.ok) t.error = "transmit"
+                t.irMs = t.txEndMs.lastOrNull()?.let { end -> t.txStartMs.firstOrNull()?.let { end - it } }
+                lastSent = a.state
+                restoring = a.state
+                toIdle()
+            }
+            RestoreAction.RescheduleOff -> scheduledOffMs?.takeIf { it > clock() }?.let(offTimer::schedule)
+            is RestoreAction.Final -> {
+                val s = restoring ?: return
+                t.verify = a.level
+                if (a.level == OutcomeLevel.VERIFIED || a.level == OutcomeLevel.ACKNOWLEDGED) {
+                    lastConfirmed = s
+                    acOff = !s.power
+                    showResult(DockUiState.Acknowledged(s.tempC))
+                    if (speak) voice.say(VoiceLines.v08(s.tempC, null))
+                } else {
+                    val alert = alerts.raise(FaultType.POWER_RESTORE_FAILED, clock())
+                    showResult(DockUiState.Failed(DeviceGlyph.AC))
+                    val state = alertState(alert)
+                    if (speak) voice.say(VoiceLines.v12(s.tempC, state))
+                }
+                restoring = null
+            }
+            is RestoreAction.LogOnly -> if (a.why == RestoreAction.LogOnly.Why.RESTARTED_BY_ITSELF && speak) voice.say(VoiceLines.v16())
+            // The restore coordinator opens and closes the mic itself.
+            RestoreAction.StartListen, RestoreAction.StopListen -> Unit
+        }
     }
 
     /**

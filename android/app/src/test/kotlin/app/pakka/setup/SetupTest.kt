@@ -64,7 +64,8 @@ class SetupTest {
 
     @Test
     fun theCopySaysWhatThisBuildDoesAndNoBannedClaims() {
-        val all = (SetupCopy.ABOUT.flatMap { listOf(it.english, it.hinglish) } + SetupCopy.MIC + SetupCopy.PLACEMENT).joinToString("\n")
+        val all = (SetupCopy.ABOUT.flatMap { listOf(it.english, it.hinglish) } + SetupCopy.MIC + SetupCopy.PLACEMENT + SetupCopy.DRILL.values)
+            .joinToString("\n")
         assertTrue("Not an emergency service: call 112" in all)
         assertTrue("AC, TV and fan control works offline; only alerts need data" in all)
         assertTrue("only \"AC not responding\"" in all, "the alert says exactly what goes")
@@ -72,6 +73,8 @@ class SetupTest {
         for (banned in listOf("first", "zero-touch", "most ACs", "always valid", "DPDP", "proves", "all offline", "obeyed", "record", "safe")) {
             assertFalse(all.contains(banned, ignoreCase = true), "\"$banned\" in the setup copy")
         }
-        for (window in listOf("button", "yes", "beep", "pairing")) assertTrue(window in SetupCopy.MIC, "the mic text names the $window window")
+        for (window in listOf("button", "yes", "beep", "pairing", "power cut")) assertTrue(window in SetupCopy.MIC, "the mic text names the $window window")
+        assertTrue(SetupCopy.ABOUT.any { "about 6 minutes" in it.english && "power-cut check" in it.english }, "C5: the restore window, and only after the check")
+        assertTrue("stays off" in SetupCopy.DRILL.getValue(app.pakka.core.power.DrillCheck.Result.FAILED))
     }
 }

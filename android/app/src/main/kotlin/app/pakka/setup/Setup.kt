@@ -3,6 +3,7 @@ package app.pakka.setup
 import android.content.Context
 import androidx.core.content.edit
 import app.pakka.alerts.HomeLabel
+import app.pakka.core.power.DrillCheck
 
 /** A16 (Round 2, spec §11.1): the short consent screen, the mic disclosure, the profile, then the existing setup screens. */
 enum class SetupStep { ABOUT, MIC, PROFILE, NEXT_STEPS }
@@ -100,6 +101,12 @@ object SetupCopy {
             "Camera sirf AC ka screen dekhta hai. Photo phone par hi padhi jaati hai aur turant mita di jaati hai.",
         ),
         ConsentLine(
+            "Power cuts, only if the power-cut check passes at setup: when power comes back, the mic listens without the button " +
+                "for up to about 6 minutes, for the AC's own restart beep. If there is none, Pakka sends the last confirmed " +
+                "setting; by day it says so before sending, and a press cancels.",
+            "Bijli lautne par, AC ki beep sunne ke liye mic lagbhag 6 minute tak bina button ke chalta hai.",
+        ),
+        ConsentLine(
             "Alerts are off until the parent agrees. If the AC fails and the parent said yes, the child gets only \"AC not responding\": " +
                 "never a voice, video, or what the parent does and when. Night alerts wait until 6 am.",
             "Agar AC nahi chala aur aap haan kahein, to {naam} ko sirf itna jayega: \"AC jawab nahi de raha\". Raat ki khabar subah 6 baje jaati hai.",
@@ -116,9 +123,24 @@ object SetupCopy {
 
     val MIC =
         "Pakka needs the microphone. It opens only: for a few seconds after the button or a tap on the screen (to hear the request), " +
-            "for a few seconds after each AC command (to hear the AC's beep), and during pairing. The yes is always a press, never a word. " +
+            "for a few seconds after each AC command (to hear the AC's beep), during pairing, and for up to about 6 minutes after a " +
+            "power cut (only if the power-cut check passed). The yes is always a press, never a word. " +
             "Each time is counted on the dock's receipt. Sound is used on this phone only; nothing is saved or sent. " +
             "Without it, Pakka can still ask and send by button presses, but can't hear requests or check by beep."
+
+    /** A10 Step 3 (FR-PWR-6): the power-cut check. */
+    const val DRILL_HOW =
+        "Pakka can turn the AC back on after a power cut, but only if the dock's charger and the AC lose power together. " +
+            "Plug the dock's charger into the same supply as the AC. Press Start, switch the AC's switchboard off for about " +
+            "a minute, then on again."
+
+    val DRILL = mapOf(
+        DrillCheck.Result.WAITING to "Waiting for the power to go off (up to 3 minutes)…",
+        DrillCheck.Result.CUT_SEEN to "Pakka saw the power go off. Switch it back on.",
+        DrillCheck.Result.PASSED to "Passed: power-cut recovery is on. After a cut, the mic listens for up to about 6 minutes for the AC's own beep.",
+        DrillCheck.Result.FAILED to "Pakka didn't see the power go off, so the dock and the AC aren't on the same supply (an inverter, or " +
+            "another board). Power-cut recovery stays off; everything else works.",
+    )
 
     val PLACEMENT =
         "Put the phone on its stand with its back to the AC and the screen to the pillow, at most 1.5 m from the parent. " +

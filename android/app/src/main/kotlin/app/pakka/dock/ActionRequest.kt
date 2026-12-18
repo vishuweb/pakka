@@ -5,6 +5,7 @@ import app.pakka.core.ir.AcEncoder
 import app.pakka.core.ir.tv.TvEncoder
 import app.pakka.core.model.DisplayRead
 import app.pakka.core.nlu.ToolCall
+import app.pakka.core.power.RestoreAction
 
 /** What the runner is asked to do; one queue, one at a time. A10 adds Restore. */
 sealed interface ActionRequest {
@@ -28,6 +29,12 @@ sealed interface ActionRequest {
 
     /** Debug overlay (A13 Step 3b): send to this family without pairing; null forgets the AC. Never a pairing result. */
     data class ForceFamily(val id: String?) : ActionRequest
+
+    /**
+     * One step of power-cut recovery (A10 Step 2, C12), on the same queue so it never interleaves with a command.
+     * [micMs]: how long the restore window had the mic open, carried by the step after it closed (FR-PRIV-2).
+     */
+    data class Restore(val a: RestoreAction, val micMs: Long = 0) : ActionRequest
 }
 
 /** The AC display, read by the camera (A11). Null: no camera or no crop. */

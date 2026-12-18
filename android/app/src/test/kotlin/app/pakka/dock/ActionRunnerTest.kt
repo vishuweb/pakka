@@ -20,6 +20,8 @@ import app.pakka.core.nlu.DayPart
 import app.pakka.core.nlu.IntentGrammar
 import app.pakka.core.nlu.Phrases
 import app.pakka.core.nlu.ToolCall
+import app.pakka.core.power.RestoreAction
+import app.pakka.core.verify.OutcomeLevel
 import app.pakka.demo.DemoIrPort
 import app.pakka.demo.VirtualAc
 import app.pakka.pairing.PairedAc
@@ -31,6 +33,15 @@ import app.pakka.tts.Voice
 import app.pakka.tts.VoiceLines
 import app.pakka.ui.dock.DeviceGlyph
 import app.pakka.ui.dock.DockUiState
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -42,15 +53,6 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneId
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ActionRunnerTest {
@@ -134,6 +136,7 @@ class ActionRunnerTest {
         answers: Boolean = true,
         planner: Planner? = null,
         sendAlert: (suspend (PendingAlert) -> Boolean)? = null,
+        consented: Set<FaultType> = setOf(FaultType.AC_NOT_RESPONDING),
     ) {
         val base = LocalDate.of(2026, 12, 18).atTime(at).atZone(zone).toInstant().toEpochMilli()
         val clock = { base + scope.testScheduler.currentTime }
@@ -151,7 +154,7 @@ class ActionRunnerTest {
         val trace = mutableListOf<String>()
         val offTimer = FakeOffTimer()
         val alerts = AlertQueue(
-            consent = { Consent(setOf(FaultType.AC_NOT_RESPONDING), camera = true, network = true) },
+            consent = { Consent(consented, camera = true, network = true) },
             night = NightPolicy(), zone = zone, newKey = { "k1" },
         )
         val states = mutableListOf<DockUiState>()
@@ -284,6 +287,95 @@ class ActionRunnerTest {
         r.done(2)
         assertEquals(listOf(comfortFrame, requireNotNull(lg.discreteOff)), r.port.sent)
         assertEquals(2, r.trace.size, "one trace per request")
+    }
+
+    // ---- power-cut recovery (A10 Step 2) ------------------------------------------------------------------------
+
+    private val at24 = AcState.COMFORT.copy(tempC = 24)
+    private fun restore(a: RestoreAction) = ActionRequest.Restore(a)
+
+    @Test
+    fun aRestoreSubmittedMidCommandRunsAfterIt() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30))
+        launch {
+            r.runner.phase.first { it == DockPhase.READBACK }
+            r.runner.submit(restore(RestoreAction.Resend(at24)))
+            delay(1_000)
+            r.runner.taps.emit(TapAction.YES)
+        }
+        r.runner.submit(ActionRequest.Tap)
+        r.done(2)
+        assertEquals(listOf(comfortFrame, lg.encode(at24)), r.port.sent)
+        assertEquals(2, r.trace.size, "one trace per request")
+        assertTrue("\"path\":\"restore:resend\"" in r.trace[1], r.trace[1])
+    }
+
+    @Test
+    fun aRestoreAt23PlaysNoClip() = runTest {
+        val r = Rig(this, LocalTime.of(23, 0), consented = setOf(FaultType.POWER_RESTORE_FAILED))
+        listOf(
+            RestoreAction.Announce, RestoreAction.Resend(at24), RestoreAction.Final(OutcomeLevel.FAILED),
+            RestoreAction.LogOnly(RestoreAction.LogOnly.Why.RESTARTED_BY_ITSELF),
+        ).forEach { r.runner.submit(restore(it)) }
+        r.done(4)
+        assertEquals(listOf(lg.encode(at24)), r.port.sent)
+        assertEquals(emptyList(), r.voice.said)
+        assertTrue(DockUiState.Failed(DeviceGlyph.AC) in r.states, "${r.states}")
+        assertEquals(listOf(FaultType.POWER_RESTORE_FAILED), r.alerts.snapshot().map { it.type })
+    }
+
+    @Test
+    fun byDayAnAcknowledgedResendIsConfirmedAndEachStepHasItsLine() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), consented = setOf(FaultType.POWER_RESTORE_FAILED))
+        r.runner.submit(restore(RestoreAction.Resend(at24)))
+        r.runner.submit(restore(RestoreAction.Final(OutcomeLevel.ACKNOWLEDGED)))
+        r.done(2)
+        assertEquals(at24, r.runner.confirmedAc())
+        assertTrue(DockUiState.Acknowledged(24) in r.states, "${r.states}")
+        r.runner.submit(restore(RestoreAction.Announce))
+        r.runner.submit(restore(RestoreAction.LogOnly(RestoreAction.LogOnly.Why.RESTARTED_BY_ITSELF)))
+        r.runner.submit(restore(RestoreAction.LogOnly(RestoreAction.LogOnly.Why.SHORT_CUT)))
+        r.runner.submit(restore(RestoreAction.Resend(at24)))
+        r.runner.submit(restore(RestoreAction.Final(OutcomeLevel.FAILED)))
+        r.done(7)
+        assertEquals(
+            listOf(
+                VoiceLines.v08(24, null), VoiceLines.restoreAnnounce(24), VoiceLines.v16(),
+                VoiceLines.v12(24, VoiceLines.Alert.QUEUED),
+            ),
+            r.voice.said,
+        )
+        assertTrue("\"path\":\"restore:short_cut\"" in r.trace[4], r.trace[4])
+        assertEquals(listOf(FaultType.POWER_RESTORE_FAILED), r.alerts.snapshot().map { it.type })
+    }
+
+    @Test
+    fun theRestoreWindowsMicTimeIsOnTheReceipt() = runTest {
+        val r = Rig(this, LocalTime.of(23, 30))
+        r.runner.submit(ActionRequest.Restore(RestoreAction.LogOnly(RestoreAction.LogOnly.Why.RESTARTED_BY_ITSELF), micMs = 130_000))
+        r.done(1)
+        assertEquals(130L, r.runner.receipt.value?.micSeconds)
+    }
+
+    @Test
+    fun rescheduleOffReArmsTheOffTimeOnlyWhileItIsStillAhead() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30))
+        r.yesAfterReadBackStarts(this, 3_000)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(1, r.offTimer.scheduled.size)
+        r.runner.submit(restore(RestoreAction.RescheduleOff))
+        r.done(2)
+        assertEquals(2, r.offTimer.scheduled.size)
+        assertEquals(r.offTimer.scheduled[0], r.offTimer.scheduled[1])
+        advanceTimeBy(8 * 3_600_000L)   // past 4 am, the alarm not yet handled
+        r.runner.submit(restore(RestoreAction.RescheduleOff))
+        r.done(3)
+        assertEquals(2, r.offTimer.scheduled.size, "the off-time has passed: nothing to re-arm")
+        r.runner.submit(ActionRequest.OffTime)
+        r.runner.submit(restore(RestoreAction.RescheduleOff))
+        r.done(5)
+        assertEquals(2, r.offTimer.scheduled.size, "the off-time ran: nothing to re-arm")
     }
 
     @Test

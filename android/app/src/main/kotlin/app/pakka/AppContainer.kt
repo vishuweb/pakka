@@ -23,6 +23,7 @@ import app.pakka.camera.PrefsCropStore
 import app.pakka.core.alerts.AlertQueue
 import app.pakka.core.alerts.FaultType
 import app.pakka.core.audio.dsp.BeepTemplate
+import app.pakka.core.audio.dsp.ToneOnsetDetector
 import app.pakka.core.ir.Encoders
 import app.pakka.core.ir.IrPort
 import app.pakka.core.night.NightPolicy
@@ -52,6 +53,10 @@ import app.pakka.llm.ThermalGate
 import app.pakka.pairing.PairedAcStore
 import app.pakka.pairing.PairingDriver
 import app.pakka.pairing.PrefsPairedAcStore
+import app.pakka.power.DrillStore
+import app.pakka.power.PowerRestore
+import app.pakka.power.PowerWatcher
+import app.pakka.power.PrefsDrillStore
 import app.pakka.schedule.AndroidAlarms
 import app.pakka.schedule.OffTimeScheduler
 import app.pakka.schedule.PrefsOffTimeStore
@@ -71,6 +76,7 @@ import app.pakka.tts.ClipRegistry
 import app.pakka.tts.Speaker
 import app.pakka.tts.VoiceLines
 import java.io.File
+import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -283,6 +289,41 @@ class AppContainer(val context: Context) {
         if (deleted) "Alerts are off. Nothing is sent." else "Alerts are off on this phone and nothing is sent. The relay couldn't be reached to delete this home."
     }
 
+    /** A10 Steps 2–3: power-cut recovery, on only after the setup drill passed (FR-PWR-6). */
+    val powerDrill: DrillStore by lazy { PrefsDrillStore(context) }
+
+    val powerRestore: PowerRestore by lazy {
+        PowerRestore(
+            appScope, System::currentTimeMillis, powerDrill,
+            lastConfirmed = { runner.confirmedAc() },
+            night = { ms -> NightPolicy().isNight(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalTime()) },
+            listen = { onBeep -> restoreListen(onBeep) },
+            submit = { runner.submit(it) },
+            log = { Log.i("Power", it) },
+        )
+    }
+
+    val powerWatcher: PowerWatcher by lazy { PowerWatcher(context, appScope) { powerRestore.plug(it) } }
+
+    /**
+     * The restore window (FR-PWR-2): the shared mic as a POWER_RESTORE window, reporting every beep onset; recovery
+     * closes it by 6:03 at most. On the virtual AC (demo mode) it listens to the virtual AC instead.
+     */
+    private suspend fun restoreListen(onBeep: (Long) -> Unit) {
+        if (demoMode) {
+            var from = System.nanoTime()
+            while (true) {
+                val got = demoPort.beeps(from, 1_000)
+                if (got.isNotEmpty()) onBeep(System.currentTimeMillis())
+                from = maxOf(from + 1_000_000_000L, (got.maxOfOrNull { it.onsetNs } ?: 0L) + 1)
+            }
+        }
+        hub.window(RESTORE_WINDOW_MS, MicPurpose.POWER_RESTORE) { frames ->
+            val d = ToneOnsetDetector()
+            frames.collect { f -> if (d.feed(f).isNotEmpty()) onBeep(System.currentTimeMillis()) }
+        }
+    }
+
     /** A16: first-run setup done, and who Pakka is for. */
     val setup: SetupStore by lazy { PrefsSetupStore(context) }
 
@@ -414,6 +455,8 @@ class AppContainer(val context: Context) {
     }
 
     private companion object {
+        /** The restore window's upper bound: recovery closes it by 6:03 (C12), this only guards against a stuck window. */
+        const val RESTORE_WINDOW_MS = 370_000L
         const val KEY_DEMO = "demo_on"
         const val KEY_IR_LAG = "ir_return_lag_ns"
         const val KEY_IR_CAP = "ir_cap_us"
