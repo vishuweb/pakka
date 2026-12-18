@@ -1,4 +1,4 @@
-# Pakka: on-device AI that runs an elderly parent's AC, TV and fan by Hindi voice, and confirms each AC command landed
+# Pakka: on-device AI that runs an elderly parent's AC, TV and fan by Hindi voice, and checks that each AC command landed
 
 **iQOO Builders Cup – India Edition · Track: Smart Living**
 
@@ -89,10 +89,10 @@
 | Problem | What happens today | What Pakka changes |
 |---|---|---|
 | Menus and symbols | AC on full all night, or off in the heat | One phrase sets temperature, sleep mode and off-timer |
-| Heat risk when alone | A missed command goes unnoticed | Every AC command is confirmed by beep or display, and retried |
+| Heat risk when alone | A missed command goes unnoticed | Every AC command is checked by beep or display, and retried |
 | Power cuts | AC stays off, or the timer is lost | Waits, restores the setting and timer, and confirms |
 | TV and set-top box | Wrong input or mute, then a phone call | *"TV theek karo"* fixes power, input, mute and the set-top box |
-| Smart hubs | Wi-Fi, a hub, apps, no confirmation, broken by the old remote | Offline, no hub or Wi-Fi (an old IR phone, a stand and a bed button), and the old remote keeps working |
+| Smart hubs | Wi-Fi, a hub, apps, no confirmation, broken by the old remote | Control works offline with no hub or Wi-Fi (an old IR phone, a stand and a bed button); only alerts need data. The old remote keeps working |
 | Voice assistants | Corrections spiral, open-ended talk | A button, a short phrase, read-back, and a second tap for "yes" |
 | The child as help desk | Worry and repeated calls | Alerts only for failures the parent has agreed to share |
 
@@ -117,7 +117,7 @@
   - If the AC has auto-restart, Pakka hears its restart beep and doesn't resend anything.
   - If it doesn't (some ACs don't switch back on by themselves), Pakka waits about 5 minutes so the compressor isn't restarted too soon. Then it restores the last setting and sleep timer, and confirms by beep. The camera is never used without a tap.
   - At night this happens silently, because the parent approved it during setup.
-- **TV and set-top box.** TV off at bedtime, volume, and 5 favourite channels chosen at setup, all confirmed by sound. *"TV theek karo"* runs a rescue: TV power, the right input, unmute, and set-top box power. Pakka never mutes the TV in order to speak.
+- **TV and set-top box.** TV off at bedtime, volume, and 5 favourite channels chosen at setup, all checked by sound. *"TV theek karo"* runs a rescue: TV power, the right input, unmute, and set-top box power. Pakka never mutes the TV in order to speak.
 - **BLDC ceiling fans.** Most BLDC fans are controlled only by remote, not by a wall regulator, and they are a fast-growing share of fans sold in India. Pakka sends their IR codes (Atomberg uses the NEC protocol), so *"pankha 2 pe"* and the fan's sleep and timer modes are one phrase away. Pakka confirms a fan command only where the fan beeps. Otherwise it reports the command as sent, not as done.
 - **Night mode, 10 pm to 6 am:**
   - Pakka speaks only when the parent taps the button.
@@ -132,13 +132,13 @@ Problems that users and vendors report with today's IR remotes and hubs:
 
 | Reported problem | Where it's reported | What Pakka does |
 |---|---|---|
-| IR is one-way, so a hub can't tell whether the AC received a command. The app shows the last command sent, not what actually happened | [BuildTrack](https://www.buildtrack.in/blog/?p=515) | Confirms each AC command by that AC's own beep or its display, and checks TV actions by sound |
+| IR is one-way, so a hub can't tell whether the AC received a command. The app shows the last command sent, not what actually happened | [BuildTrack](https://www.buildtrack.in/blog/?p=515) | Checks each AC command by that AC's own beep or its display, and checks TV actions by sound |
 | Using the AC's physical remote breaks sync, and the vendor's advice is to stop using the physical buttons | [Sensibo support](https://support.sensibo.com/troubleshooting/window-portable-ac-device-app-do-not-match), [Home Assistant forum](https://community.home-assistant.io/t/ac-current-state-when-manually-changed-using-original-remote/1423) | Keeps the old remote usable by re-reading the display before any change |
 | An AC beeps on a command but doesn't act on it | [Home Assistant forum (Daikin)](https://community.home-assistant.io/t/daikin-ac-atxc35b-ftxc35b-broadlink-rm4-smartir-bip-on-off-command-but-ac-doesnt-turn-off/1023258) | Checks the display as well as the beep, and retries |
 | Some ACs don't turn back on after a power cut, and restarting too soon can stress the compressor | [Mi support](https://www.mi.com/my/support/faq/details/KA-594357), [Cooling Insights](https://coolinginsights.com/problems/ac-not-starting-after-power-cut) | Waits, restores the last setting and timer, and confirms |
 | Sleep mode and the timer are among the most underused features in Indian homes | [Digit](https://www.digit.in/news/home-appliances/electricity-bill-too-high-before-blaming-your-ac-check-these-5-hidden-remote-settings-first.html) | One phrase sets both: *"So raha hoon"* |
 | Smart IR hubs in India need 2.4 GHz Wi-Fi and a clear view of the AC | [Smart House Gears](https://smarthousegears.com/articles/how-to-make-ac-smart-india) | No Wi-Fi needed for control; setup checks the phone's position with a beep test |
-| Voice IR speakers (such as Xiaomi's Smart Speaker IR Control, ₹4,999–5,999) control an AC through Google Assistant and the Mi Home app. That needs Wi-Fi, a Google account and app setup, and nothing confirms the AC received the command | [GSMArena review](https://www.gsmarena.com/xiaomi_smart_speaker_ir_control_review-news-55557.php), [Mi India](https://mi.com/in/xiaomi-smart-speaker-ir-control) | Offline, no hub or Wi-Fi, confirms every AC command |
+| Voice IR speakers (such as Xiaomi's Smart Speaker IR Control, ₹4,999–5,999) control an AC through Google Assistant and the Mi Home app. That needs Wi-Fi, a Google account and app setup, and nothing confirms the AC received the command | [GSMArena review](https://www.gsmarena.com/xiaomi_smart_speaker_ir_control_review-news-55557.php), [Mi India](https://mi.com/in/xiaomi-smart-speaker-ir-control) | Control works offline with no hub or Wi-Fi (only alerts need data), and checks every AC command by its beep or display |
 | Through Google Home, a Tuya IR AC can show up as an on/off-only device with no temperature control, and generic IR blasters may only switch an Atomberg fan on and off | [Home Assistant forum](https://community.home-assistant.io/t/how-to-control-dumb-ac-air-conditioner-and-fans-via-tuya-ir-rf-remote-from-ha/597119), [user report](https://groups.google.com/g/tachopbeltton/c/hNhCF5Ay614) | Sends the full AC state and the fan's full code set |
 | AC "error" beeps sound like "OK" beeps to a simple detector: LG units beep five times for an unsupported function, and GE documents two beeps for a failed button press | [LG support](https://www.lg.com/levant_en/support/product-help/CT40005031-20153196112349), [GE Appliances](https://products.geappliances.com/appliance/gea-support-search-content?contentId=23876) | Learns this AC's own "OK" beep and treats other patterns as failures |
 
