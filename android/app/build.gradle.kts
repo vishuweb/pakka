@@ -36,10 +36,11 @@ android {
             matchingFallbacks += listOf("release")
         }
     }
-    // The test-set writer is compiled into the eval APK and into the unit tests, never into the debug or release APK.
+    // Eval-only code (the test-set writer, the A18 runners) is compiled into the eval APK and into the unit tests, never
+    // into the debug or release APK.
     sourceSets {
-        getByName("eval").kotlin.srcDir("src/testset/kotlin")
-        getByName("test").kotlin.srcDir("src/testset/kotlin")
+        getByName("eval").kotlin.srcDir("src/evalShared/kotlin")
+        getByName("test").kotlin.srcDir("src/evalShared/kotlin")
     }
 
     // android.util.Log and friends return defaults in JVM unit tests instead of throwing.

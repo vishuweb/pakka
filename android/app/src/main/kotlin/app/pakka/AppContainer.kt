@@ -37,6 +37,7 @@ import app.pakka.dock.ActionRequest
 import app.pakka.dock.ActionRunner
 import app.pakka.dock.BeepSource
 import app.pakka.dock.Home
+import app.pakka.eval.EvalTools
 import app.pakka.ir.AndroidIrPort
 import app.pakka.ir.ConsumerIrHal
 import app.pakka.ir.IrCap
@@ -61,8 +62,8 @@ import app.pakka.speech.SileroDetector
 import app.pakka.speech.Vad
 import app.pakka.speech.VoskDecoder
 import app.pakka.speech.VoskListener
+import app.pakka.testset.EvalBuild
 import app.pakka.testset.TestSet
-import app.pakka.testset.TestSetBuild
 import app.pakka.trace.FileTraceWriter
 import app.pakka.tts.ClipRegistry
 import app.pakka.tts.Speaker
@@ -197,7 +198,10 @@ class AppContainer(val context: Context) {
     private val beepSource: BeepSource by lazy { if (demoMode) demoPort else MicBeepSource(hub, appScope, capture = testSet) }
 
     /** A18 Step 3: the consented test set; only the eval build has one (null in the release and debug builds). */
-    val testSet: TestSet? by lazy { TestSetBuild.create(context) }
+    val testSet: TestSet? by lazy { EvalBuild.testSet(context) }
+
+    /** A18: the eval build's runners for the overlay (null in the release and debug builds). */
+    val evalTools: EvalTools? by lazy { EvalBuild.tools(this) }
 
     /**
      * A13: each probe is announced with the earcon (no spoken clip for it is recorded yet). Its own mic source: a sweep

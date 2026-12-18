@@ -227,6 +227,8 @@ class DockActivity : ComponentActivity() {
                         testSetOn = container.testSet?.on() == true
                         refresh()
                     },
+                    evalActions = container.evalTools?.actions.orEmpty(),
+                    onEval = { i -> container.evalTools?.run(i); window.decorView.postDelayed({ refresh() }, 300) },
                     onTyped = { text ->
                         if (text.isNotBlank()) {
                             container.runner.submit(ActionRequest.Typed(text))
@@ -284,6 +286,7 @@ class DockActivity : ComponentActivity() {
             (displayCamera.lastError?.let { " · camera: $it" } ?: "") +
             (displayCamera.frameSize?.let { " · ${it.width}×${it.height}" } ?: ""),
         testSet = container.testSet?.status(),
+        eval = container.evalTools?.status(),
         model = container.llm.status.value,
         modelNote = container.modelNote,
     )

@@ -47,6 +47,7 @@ data class DebugInfo(
     val alerts: String = "off (talking remote only)",
     val display: String = "not set up (no camera use)",
     val testSet: String? = null,   // null: not the eval build
+    val eval: String? = null,      // the eval runners' state; null: not the eval build
     val model: String = "not loaded",
     val modelNote: String? = null,
 )
@@ -68,6 +69,8 @@ fun DebugOverlay(
     onAlerts: () -> Unit,
     onCrop: () -> Unit,
     onTestSet: (Boolean) -> Unit,
+    evalActions: List<String>,
+    onEval: (Int) -> Unit,
     onTyped: (String) -> Unit,
     onPickModel: () -> Unit,
     revisions: List<String>,
@@ -132,6 +135,13 @@ fun DebugOverlay(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Test set (eval build): $status", 14)
                 if (status.startsWith("on")) Button("Switch off") { onTestSet(false) } else if (!asking) Button("Switch on…") { asking = true }
+            }
+            if (evalActions.isNotEmpty()) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Eval:", 13)
+                    evalActions.forEachIndexed { i, a -> Button(a) { onEval(i) } }
+                }
+                info.eval?.let { Text(it, 12, color = c.inkSoft) }
             }
             if (asking && !status.startsWith("on")) {
                 Text(TEST_SET_CONSENT, 13)
@@ -206,6 +216,6 @@ private fun DebugOverlayPreview() {
             "{\"tap_ts\":1797582600000,\"path\":\"grammar\",\"readback\":\"ac n26 haan_ho_to_button\",\"ir_ms\":51,\"verify\":\"ACKNOWLEDGED\",\"total_ms\":9200,\"beep_delay_ms\":[300],\"retries\":0,\"simulated\":true}",
         ),
         info = DebugInfo(0.31f, demoActive = true, demoSwitchedOn = false, hasIrEmitter = false, offTime = "04:00", acFamily = "VOLTAS (paired, 1 copy)"),
-        onDemo = {}, onGallery = {}, onExport = {}, onPair = {}, onBench = {}, onForce = {}, onAlerts = {}, onCrop = {}, onTestSet = {}, onTyped = {}, onPickModel = {}, revisions = listOf("7fa1d78", "ee5aff3"), onDownload = {}, families = listOf("LG", "VOLTAS", "GREE"), onRefresh = {}, onClose = {},
+        onDemo = {}, onGallery = {}, onExport = {}, onPair = {}, onBench = {}, onForce = {}, onAlerts = {}, onCrop = {}, onTestSet = {}, evalActions = emptyList(), onEval = {}, onTyped = {}, onPickModel = {}, revisions = listOf("7fa1d78", "ee5aff3"), onDownload = {}, families = listOf("LG", "VOLTAS", "GREE"), onRefresh = {}, onClose = {},
     )
 }
