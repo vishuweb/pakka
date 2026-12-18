@@ -1,29 +1,16 @@
 package app.pakka.ui.setup
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.pakka.core.power.DrillCheck
 import app.pakka.setup.SetupCopy
+import app.pakka.ui.theme.PakkaButton
+import app.pakka.ui.theme.PakkaPrimary
+import app.pakka.ui.theme.PakkaScreen
+import app.pakka.ui.theme.PakkaText
+import app.pakka.ui.theme.PakkaTheme
 import app.pakka.ui.theme.SetupColors
 
 /**
@@ -33,14 +20,7 @@ import app.pakka.ui.theme.SetupColors
 @Composable
 fun DrillScreen(passed: Boolean?, state: DrillCheck.Result?, onStart: () -> Unit, onClose: () -> Unit) {
     val c = SetupColors
-    Column(
-        Modifier.fillMaxSize().background(c.surface).verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button("Back", onClose)
-            Text("Power-cut check", 24, FontWeight.SemiBold)
-        }
+    PakkaScreen("Power-cut check", onBack = onClose) {
         Text(SetupCopy.DRILL_HOW, 17)
         Text(
             "Power-cut recovery: " + when (passed) {
@@ -59,31 +39,21 @@ fun DrillScreen(passed: Boolean?, state: DrillCheck.Result?, onStart: () -> Unit
             Text(SetupCopy.DRILL.getValue(s), 18, FontWeight.SemiBold, color)
         }
         if (state == null || state == DrillCheck.Result.PASSED || state == DrillCheck.Result.FAILED) {
-            BasicText(
-                if (state == null) "Start" else "Check again",
-                Modifier.heightIn(min = 56.dp).background(c.mango, RoundedCornerShape(6.dp)).border(2.dp, c.ink, RoundedCornerShape(6.dp))
-                    .clickable(role = Role.Button, onClick = onStart).padding(horizontal = 16.dp, vertical = 14.dp),
-                style = TextStyle(color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
-            )
+            PakkaPrimary(if (state == null) "Start" else "Check again", onClick = onStart)
         }
     }
 }
 
 @Composable
-private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) =
-    BasicText(text, style = TextStyle(color = color, fontSize = size.sp, fontWeight = weight))
+private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) = PakkaText(text, size, weight, color)
 
 @Composable
-private fun Button(label: String, onClick: () -> Unit) =
-    BasicText(
-        label,
-        Modifier.heightIn(min = 48.dp).border(1.dp, SetupColors.ink, RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        style = TextStyle(color = SetupColors.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium),
-    )
+private fun Button(label: String, onClick: () -> Unit) = PakkaButton(label, onClick = onClick)
 
 @Preview(widthDp = 380, heightDp = 700)
 @Composable
 private fun DrillScreenPreview() {
-    DrillScreen(passed = null, state = DrillCheck.Result.CUT_SEEN, onStart = {}, onClose = {})
+    PakkaTheme {
+        DrillScreen(passed = null, state = DrillCheck.Result.CUT_SEEN, onStart = {}, onClose = {})
+    }
 }

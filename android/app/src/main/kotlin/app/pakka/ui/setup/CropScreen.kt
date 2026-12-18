@@ -3,23 +3,16 @@ package app.pakka.ui.setup
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,10 +29,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.pakka.camera.CropCalibration
 import app.pakka.camera.CropSetup
 import app.pakka.camera.DisplayCamera
@@ -48,11 +39,15 @@ import app.pakka.core.model.DisplayRead
 import app.pakka.core.vision.digits.DigitGeometry
 import app.pakka.core.vision.digits.GreyPlane
 import app.pakka.core.vision.digits.Pt
+import app.pakka.ui.theme.PakkaButton
+import app.pakka.ui.theme.PakkaChip
+import app.pakka.ui.theme.PakkaScreen
+import app.pakka.ui.theme.PakkaText
 import app.pakka.ui.theme.SetupColors
+import kotlin.math.hypot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.hypot
 
 /**
  * A11 Step 2 (UI-UX §4.3 step 7), from the debug overlay until the setup wizard (A16): the camera disclosure right
@@ -108,15 +103,7 @@ fun CropScreen(
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().background(c.surface).padding(16.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("AC display crop", 22, FontWeight.SemiBold)
-            Box(Modifier.weight(1f))
-            Button("Close", enabled = !busy, onClick = onClose)
-        }
+    PakkaScreen("AC display crop", onBack = onClose, backEnabled = !busy, spacing = 10.dp) {
         Text("Now: $status", 13, color = c.inkSoft)
         Text(
             "Pakka can check the AC by reading its display with the back camera. After it sends a command it looks at " +
@@ -126,7 +113,7 @@ fun CropScreen(
         )
         if (!hasPermission) {
             Button("Allow the camera", onClick = onAskPermission)
-            return@Column
+            return@PakkaScreen
         }
         Text("1. Point the back of the phone at the AC (at most 1.5 m). Set the AC with its own remote so it shows a temperature.", 15)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -175,7 +162,7 @@ fun CropScreen(
                 }
             }
             val stepPx = up.w * 0.01f
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text("Move", 14)
                 Button("←") { quad = q.map { Pt(it.x - stepPx, it.y) }; result = null }
                 Button("→") { quad = q.map { Pt(it.x + stepPx, it.y) }; result = null }
@@ -184,7 +171,7 @@ fun CropScreen(
                 Button("Bigger") { quad = scaled(q, 1.08f); result = null }
                 Button("Smaller") { quad = scaled(q, 1 / 1.08f); result = null }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text("3. The AC shows", 15)
                 Button("−", enabled = shown > 16) { shown--; result = null }
                 Text("$shown", 22, FontWeight.SemiBold)
@@ -265,25 +252,10 @@ private fun greyBitmap(p: GreyPlane): ImageBitmap {
 }
 
 @Composable
-private fun Chip(label: String, on: Boolean, onClick: () -> Unit) =
-    BasicText(
-        label,
-        Modifier.border(if (on) 2.dp else 1.dp, if (on) SetupColors.ink else SetupColors.outline, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
-        style = TextStyle(color = SetupColors.ink, fontSize = 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal),
-    )
+private fun Chip(label: String, on: Boolean, onClick: () -> Unit) = PakkaChip(label, on, onClick = onClick)
 
 @Composable
-private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) =
-    BasicText(text, style = TextStyle(color = color, fontSize = size.sp, fontWeight = weight))
+private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) = PakkaText(text, size, weight, color)
 
 @Composable
-private fun Button(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val ink = if (enabled) SetupColors.ink else SetupColors.outline
-    BasicText(
-        label,
-        Modifier.border(1.dp, ink, RoundedCornerShape(6.dp)).clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        style = TextStyle(color = ink, fontSize = 16.sp, fontWeight = FontWeight.Medium),
-    )
-}
+private fun Button(label: String, enabled: Boolean = true, onClick: () -> Unit) = PakkaButton(label, enabled, onClick = onClick)

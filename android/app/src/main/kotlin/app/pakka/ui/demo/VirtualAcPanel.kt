@@ -59,8 +59,17 @@ object DemoLayout {
  * own display, so a viewer sees the AC change. A virtual AC is never shown as real.
  */
 @Composable
-fun DemoStrip(ac: AcState, resultLabel: String?, modifier: Modifier = Modifier, night: Boolean = false) {
+fun DemoStrip(ac: AcState, resultLabel: String?, modifier: Modifier = Modifier, night: Boolean = false, portrait: Boolean = false) {
     val c = DemoLayout.colors(night, LocalDockPalette.current)
+    if (portrait) {
+        // Upright the band is too narrow for one line: the banner above, the virtual AC's display below.
+        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Label(DemoMode.BANNER, c.label, 14.sp, FontWeight.SemiBold)
+            if (resultLabel != null) Label(resultLabel, c.label, 12.sp)
+            VirtualAcPanel(ac, night = night)
+        }
+        return
+    }
     Row(
         modifier.height(mm(DemoLayout.STRIP_MM)),
         verticalAlignment = Alignment.CenterVertically,

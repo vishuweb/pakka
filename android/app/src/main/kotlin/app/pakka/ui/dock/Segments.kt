@@ -1,5 +1,7 @@
 package app.pakka.ui.dock
 
+import app.pakka.ui.theme.DockDimens
+
 /** Seven-segment layout: A top, B upper right, C lower right, D bottom, E lower left, F upper left, G middle. */
 enum class Segment { A, B, C, D, E, F, G }
 
@@ -9,7 +11,7 @@ object Segments {
     const val THICKNESS = 0.14f
 
     /** Digit width as a share of the digit height. */
-    const val WIDTH = 0.56f
+    const val WIDTH = DockDimens.DIGIT_WIDTH
 
     private val table: List<Set<Segment>> = listOf(
         "ABCDEF", "BC", "ABGED", "ABGCD", "FGBC", "AFGCD", "AFGEDC", "ABC", "ABCDEFG", "ABCDFG",

@@ -1,24 +1,20 @@
 package app.pakka.ui.setup
 
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.pakka.alerts.HomeLabel
 import app.pakka.core.alerts.FaultType
+import app.pakka.ui.theme.PakkaCard
+import app.pakka.ui.theme.PakkaChip
+import app.pakka.ui.theme.PakkaText
 import app.pakka.ui.theme.SetupColors
 
 /** The alert each type sends, as the parent hears it read out (Hinglish) and in English. The relay's text must match. */
@@ -51,16 +47,18 @@ fun AlertTypes(label: HomeLabel, allowed: Set<FaultType>, enabled: Boolean, onCh
         FaultType.entries.forEach { type ->
             val t = ALERT_TEXT.getValue(type)
             val on = type in allowed
-            Row(
-                Modifier.fillMaxWidth().border(1.dp, if (on) c.pass else c.outline, RoundedCornerShape(6.dp)).padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("\"${t.hinglish}\"", 17, FontWeight.Medium)
-                    Text(t.english + if (t.raisedYet) "" else " (not raised by this build yet)", 13, color = c.inkSoft)
+            PakkaCard(selected = on) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("\"${t.hinglish}\"", 17, FontWeight.Medium)
+                        Text(t.english + if (t.raisedYet) "" else " (not raised by this build yet)", 13, color = c.inkSoft)
+                    }
+                    Choice("Haan", on, enabled) { onChange(type, true) }
+                    Choice("Nahi", !on, enabled) { onChange(type, false) }
                 }
-                Choice("Haan", on, enabled) { onChange(type, true) }
-                Choice("Nahi", !on, enabled) { onChange(type, false) }
             }
         }
         Text("Night alerts (10 pm to 6 am) wait on the phone until 6 am and say only \"raat mein\".", 14)
@@ -70,16 +68,7 @@ fun AlertTypes(label: HomeLabel, allowed: Set<FaultType>, enabled: Boolean, onCh
 }
 
 @Composable
-private fun Choice(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val ink = if (enabled) SetupColors.ink else SetupColors.outline
-    BasicText(
-        label,
-        Modifier.border(if (selected) 3.dp else 1.dp, if (selected) ink else SetupColors.outline, RoundedCornerShape(8.dp))
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp),
-        style = TextStyle(color = ink, fontSize = 18.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
-    )
-}
+private fun Choice(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) = PakkaChip(label, selected, enabled, size = 18, onClick = onClick)
 
 @Composable
-private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) =
-    BasicText(text, style = TextStyle(color = color, fontSize = size.sp, fontWeight = weight))
+private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) = PakkaText(text, size, weight, color)

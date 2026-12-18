@@ -107,6 +107,21 @@ class DisplayCamera(private val context: Context, private val owner: LifecycleOw
         }
     }
 
+    /** The screen's rotation (Surface.ROTATION_*); null until the activity reports one. */
+    @Volatile
+    private var screenRotation: Int? = null
+
+    /**
+     * The phone was turned: later pictures report the new rotation. CameraX fixes it when the use case is built,
+     * and the activity handles rotation itself (configChanges), so nothing else would update it.
+     */
+    fun setRotation(surfaceRotation: Int) {
+        main.execute {
+            screenRotation = surfaceRotation
+            analysis?.targetRotation = surfaceRotation
+        }
+    }
+
     /** Setup closed: the camera goes off unless the reader is using it. */
     fun releaseSetup() {
         if (sink == null) main.execute { unbind() }
@@ -145,6 +160,7 @@ class DisplayCamera(private val context: Context, private val owner: LifecycleOw
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
                 .build()
+            screenRotation?.let { a.targetRotation = it }
             a.setAnalyzer(worker, ::analyze)
             try {
                 val cam = p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, a)

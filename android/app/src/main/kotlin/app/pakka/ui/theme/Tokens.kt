@@ -1,9 +1,12 @@
 package app.pakka.ui.theme
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -42,17 +45,24 @@ val DayDock = DockPalette(
 
 val LocalDockPalette = staticCompositionLocalOf { NightDock }
 
-/** Setup wizard and child view (daytime, handheld). */
+/**
+ * Setup and settings screens: Material 3 roles from [PakkaTheme], so dynamic colour and dark mode reach every
+ * screen. Read inside composables only. [pass] stays green (success must not take the wallpaper's hue).
+ */
 object SetupColors {
-    val ink = Color(0xFF14213D)
-    val inkSoft = Color(0xFF4A5468)
-    val surface = Color(0xFFFFFFFF)
-    val panel = Color(0xFFEEF0F3)
-    val outline = Color(0xFF7A8496)
-    val mango = Color(0xFFFFC93C)
-    val pass = Color(0xFF0B7A7A)
-    val fault = Color(0xFFB3261E)
+    val ink: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurface
+    val inkSoft: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurfaceVariant
+    val surface: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surface
+    val panel: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainer
+    val outline: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.outline
+    val mango: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
+    val pass: Color @Composable @ReadOnlyComposable get() =
+        if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) PassDark else PassLight
+    val fault: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.error
 }
+
+private val PassLight = Color(0xFF146C2E)
+private val PassDark = Color(0xFF6DD58C)
 
 /** UI-UX §3.3 and §3.4: dock sizes in physical millimetres. */
 object DockDimens {
@@ -69,6 +79,36 @@ object DockDimens {
     const val GUTTER_MM = 4f
     const val LEFT_RAIL_MM = 32f
     const val RIGHT_RAIL_MM = 24f
+
+    /** Gap between digits as a share of the digit height (BigNumber). */
+    const val DIGIT_GAP = 0.12f
+
+    /**
+     * Portrait (the phone upright): the digits' height so [digits] of them fit across [widthMm] of content,
+     * never above the narrow size. A 69 mm-wide phone leaves 49 mm, so "26" is about 39 mm tall.
+     */
+    fun portraitDigitMm(widthMm: Float, digits: Int): Float {
+        val n = digits.coerceAtLeast(1)
+        return minOf(DIGIT_NARROW_MM, widthMm / (n * DIGIT_WIDTH + (n - 1) * DIGIT_GAP))
+    }
+
+    /** Digit width as a share of its height; the same as `Segments.WIDTH`. */
+    const val DIGIT_WIDTH = 0.56f
+
+    /** The listen bar's full width: 4 segments of 16 mm and 3 gaps of 3 mm. */
+    const val LISTEN_BAR_MM = 73f
+
+    /** The fan pips' full width: 5 pips of 12 mm and 4 gaps of 4 mm. */
+    const val PIPS_MM = 76f
+
+    /** How much a view [naturalMm] wide must shrink to fit [availMm]; 1 when it fits (it never grows). */
+    fun fitScale(availMm: Float, naturalMm: Float): Float = if (availMm <= 0f) 1f else minOf(1f, availMm / naturalMm)
+
+    /** The digits' height: [wantMm], but never taller than [heightMm] or wider than [widthMm] of their box. */
+    fun fitDigitMm(wantMm: Float, widthMm: Float, heightMm: Float, digits: Int): Float {
+        val n = digits.coerceAtLeast(1)
+        return minOf(wantMm, heightMm, widthMm / (n * DIGIT_WIDTH + (n - 1) * DIGIT_GAP))
+    }
 }
 
 /** Physical millimetres to dp, from the panel's real density (`ydpi`), not the nominal 160 dpi. */

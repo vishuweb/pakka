@@ -16,13 +16,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import app.pakka.ui.theme.mm
+import app.pakka.ui.theme.DockDimens
 
 /** Digits drawn as Canvas segments, sized in millimetres (UI-UX §3.2: no ghost segments). */
 @Composable
 fun SegmentDigits(value: Int, heightMm: Float, color: Color, modifier: Modifier = Modifier) {
     val h = mm(heightMm)
     val w = h * Segments.WIDTH
-    val gap = h * 0.12f
+    val gap = h * DockDimens.DIGIT_GAP
     Row(modifier.semantics { contentDescription = value.toString() }) {
         value.toString().forEachIndexed { i, c ->
             if (i > 0) Spacer(Modifier.width(gap))
@@ -79,10 +80,10 @@ private fun DrawScope.drawSegment(s: Segment, color: Color) {
 
 /** The 4-segment listen bar: one segment empties each second (UI-UX §3.5 `listen`). */
 @Composable
-fun ListenBar(segments: Int, color: Color, modifier: Modifier = Modifier) {
-    val segH = mm(10f)
-    val segW = mm(16f)
-    val gap = mm(3f)
+fun ListenBar(segments: Int, color: Color, modifier: Modifier = Modifier, scale: Float = 1f) {
+    val segH = mm(10f * scale)
+    val segW = mm(16f * scale)
+    val gap = mm(3f * scale)
     Row(modifier.semantics { contentDescription = "listening, $segments of 4" }) {
         repeat(4) { i ->
             if (i > 0) Spacer(Modifier.width(gap))
@@ -99,11 +100,12 @@ fun ListenBar(segments: Int, color: Color, modifier: Modifier = Modifier) {
 
 /** Fan level as pips (a level, not a digit). */
 @Composable
-fun BigPips(level: Int, color: Color, modifier: Modifier = Modifier) {
-    val d = mm(12f)
+fun BigPips(level: Int, color: Color, modifier: Modifier = Modifier, scale: Float = 1f) {
+    val d = mm(12f * scale)
+    val gap = mm(4f * scale)
     Row(modifier.semantics { contentDescription = "fan $level of 5" }) {
         repeat(5) { i ->
-            if (i > 0) Spacer(Modifier.width(mm(4f)))
+            if (i > 0) Spacer(Modifier.width(gap))
             Canvas(Modifier.size(d)) {
                 val r = size.minDimension / 2
                 if (i < level) {
@@ -118,8 +120,8 @@ fun BigPips(level: Int, color: Color, modifier: Modifier = Modifier) {
 
 /** The failure cross that replaces the number (40 mm). */
 @Composable
-fun BigCross(color: Color, modifier: Modifier = Modifier) {
-    val s = mm(app.pakka.ui.theme.DockDimens.CROSS_MM)
+fun BigCross(color: Color, modifier: Modifier = Modifier, sizeMm: Float = app.pakka.ui.theme.DockDimens.CROSS_MM) {
+    val s = mm(sizeMm)
     Canvas(modifier.size(s).semantics { contentDescription = "failed" }) {
         val t = size.width * 0.14f
         drawLine(color, Offset(t, t), Offset(size.width - t, size.height - t), strokeWidth = t)

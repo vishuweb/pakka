@@ -1,23 +1,11 @@
 package app.pakka.ui.setup
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,17 +15,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.pakka.alerts.HomeLabel
 import app.pakka.alerts.Registration
 import app.pakka.alerts.RelayAccount
 import app.pakka.core.alerts.FaultType
 import app.pakka.ui.dock.QrCode
+import app.pakka.ui.theme.PakkaButton
+import app.pakka.ui.theme.PakkaChip
+import app.pakka.ui.theme.PakkaField
+import app.pakka.ui.theme.PakkaScreen
+import app.pakka.ui.theme.PakkaText
+import app.pakka.ui.theme.PakkaTheme
 import app.pakka.ui.theme.SetupColors
 import kotlinx.coroutines.launch
 
@@ -82,15 +74,7 @@ fun ConsentScreen(
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().background(c.surface).padding(16.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Alerts", 22, FontWeight.SemiBold)
-            Box(Modifier.weight(1f))
-            Button("Close", enabled = !busy, onClick = onClose)
-        }
+    PakkaScreen("Alerts", onBack = onClose, backEnabled = !busy, spacing = 12.dp) {
         Text("AC, TV and fan control works offline; only alerts need data. Not an emergency service: call 112.", 14, color = c.inkSoft)
         val account = view.account
         if (account == null) {
@@ -130,53 +114,28 @@ fun ConsentScreen(
 }
 
 @Composable
-private fun Field(label: String, value: String, hint: String, type: KeyboardType, onChange: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, 14, FontWeight.Medium)
-        Box(Modifier.fillMaxWidth().border(1.dp, SetupColors.outline, RoundedCornerShape(6.dp)).padding(10.dp)) {
-            if (value.isEmpty()) Text(hint, 15, color = SetupColors.outline)
-            BasicTextField(
-                value, onChange, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = type, autoCorrectEnabled = false),
-                textStyle = TextStyle(color = SetupColors.ink, fontSize = 15.sp), modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
+private fun Field(label: String, value: String, hint: String, type: KeyboardType, onChange: (String) -> Unit) = PakkaField(label, value, hint, type, onChange)
 
 @Composable
-private fun Chip(label: String, on: Boolean, onClick: () -> Unit) =
-    BasicText(
-        label,
-        Modifier.border(if (on) 2.dp else 1.dp, if (on) SetupColors.ink else SetupColors.outline, RoundedCornerShape(14.dp))
-            .background(if (on) SetupColors.panel else Color.Transparent, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
-        style = TextStyle(color = SetupColors.ink, fontSize = 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal),
-    )
+private fun Chip(label: String, on: Boolean, onClick: () -> Unit) = PakkaChip(label, on, onClick = onClick)
 
 @Composable
-private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) =
-    BasicText(text, style = TextStyle(color = color, fontSize = size.sp, fontWeight = weight))
+private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) = PakkaText(text, size, weight, color)
 
 @Composable
-private fun Button(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val ink = if (enabled) SetupColors.ink else SetupColors.outline
-    BasicText(
-        label,
-        Modifier.border(1.dp, ink, RoundedCornerShape(6.dp)).clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        style = TextStyle(color = ink, fontSize = 16.sp, fontWeight = FontWeight.Medium),
-    )
-}
+private fun Button(label: String, enabled: Boolean = true, onClick: () -> Unit) = PakkaButton(label, enabled, onClick = onClick)
 
 @Preview(widthDp = 720, heightDp = 600)
 @Composable
 private fun ConsentRegisteredPreview() {
-    ConsentScreen(
-        AlertsView(
-            "https://relay.example", "PakkaAlertBot",
-            RelayAccount(HomeLabel.MAA, Registration("h1", "t", "K7PX2M9Q", "https://relay.example/c/x")),
-            setOf(FaultType.AC_NOT_RESPONDING), waiting = 0,
-        ),
-        onRegister = { _, _, _ -> null }, onAllowed = { null }, onOff = { "" }, onClose = {},
-    )
+    PakkaTheme {
+        ConsentScreen(
+            AlertsView(
+                "https://relay.example", "PakkaAlertBot",
+                RelayAccount(HomeLabel.MAA, Registration("h1", "t", "K7PX2M9Q", "https://relay.example/c/x")),
+                setOf(FaultType.AC_NOT_RESPONDING), waiting = 0,
+            ),
+            onRegister = { _, _, _ -> null }, onAllowed = { null }, onOff = { "" }, onClose = {},
+        )
+    }
 }

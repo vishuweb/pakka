@@ -165,7 +165,7 @@ object SetupCopy {
         ConsentLine(
             "Alerts are off until the parent agrees. If the AC fails and the parent said yes, the child gets only \"AC not responding\": " +
                 "never a voice, video, or what the parent does and when. Night alerts wait until 6 am.",
-            "Agar AC nahi chala aur aap haan kahein, to {naam} ko sirf itna jayega: \"AC jawab nahi de raha\". Raat ki khabar subah 6 baje jaati hai.",
+            "Agar AC nahi chala aur aap haan kahein, to aapke bachche ko sirf itna jayega: \"AC jawab nahi de raha\". Raat ki khabar subah 6 baje jaati hai.",
         ),
         ConsentLine(
             "AC, TV and fan control works offline; only alerts need data. This build runs the AC, and an LG, Samsung or Sony TV, " +

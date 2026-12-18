@@ -63,18 +63,24 @@ fun DockScreen(
             val ydpi = LocalContext.current.resources.displayMetrics.ydpi
             val widthMm = with(LocalDensity.current) { maxWidth.toPx() } / ydpi * 25.4f
             val heightMm = with(LocalDensity.current) { maxHeight.toPx() } / ydpi * 25.4f
+            // Portrait (the phone upright): the rail goes above the number, which is sized to the width.
+            val portrait = heightMm > widthMm
             val narrow = widthMm < DockDimens.NARROW_BELOW_MM
-            val digitMm = if (narrow) DockDimens.DIGIT_NARROW_MM else DockDimens.DIGIT_MM
+            val digitMm = when {
+                portrait -> DockDimens.portraitDigitMm(widthMm, (view.centre as? Centre.Digits)?.value?.toString()?.length ?: 2)
+                narrow -> DockDimens.DIGIT_NARROW_MM
+                else -> DockDimens.DIGIT_MM
+            }
             val shownReceipt = receipt?.takeIf { view.receipt }
             if (demoAc == null) {
-                DockBody(view, shownReceipt, narrow, digitMm, p)
+                DockBody(view, shownReceipt, narrow, portrait, digitMm, p)
             } else {
                 // Demo mode (D-19): the banner and the virtual AC's display in their own band above the dock,
                 // so they never cover the number; the digits shrink only if the band leaves too little height.
                 Column(Modifier.fillMaxSize()) {
-                    DemoStrip(demoAc, DemoMode.resultLabel(state), Modifier.align(Alignment.CenterHorizontally), night)
+                    DemoStrip(demoAc, DemoMode.resultLabel(state), Modifier.align(Alignment.CenterHorizontally), night, portrait)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                        DockBody(view, shownReceipt, narrow, DemoLayout.digitMm(digitMm, heightMm, demo = true), p)
+                        DockBody(view, shownReceipt, narrow, portrait, DemoLayout.digitMm(digitMm, heightMm, demo = true), p)
                     }
                 }
             }
@@ -88,8 +94,14 @@ fun DockScreen(
 }
 
 @Composable
-private fun DockBody(view: DockView, receipt: ReceiptView?, narrow: Boolean, digitMm: Float, p: DockPalette) {
-    if (narrow) {
+private fun DockBody(view: DockView, receipt: ReceiptView?, narrow: Boolean, portrait: Boolean, digitMm: Float, p: DockPalette) {
+    if (portrait) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(mm(DockDimens.GUTTER_MM))) {
+            LeftRail(view.rail, view.state, p.glyph, p.fault, Modifier.fillMaxWidth())
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CentreView(view.centre, digitMm) }
+            if (receipt != null) ReceiptRail(receipt, p.receipt)
+        }
+    } else if (narrow) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.weight(1f)) {
                 LeftRail(view.rail, view.state, p.glyph, p.fault, Modifier.width(mm(DockDimens.LEFT_RAIL_MM)))
@@ -108,15 +120,19 @@ private fun DockBody(view: DockView, receipt: ReceiptView?, narrow: Boolean, dig
     }
 }
 
+/** The centre view, shrunk to its box: upright, the box is narrower and shorter than any of these at full size. */
 @Composable
-private fun CentreView(c: Centre, digitMm: Float) {
+private fun CentreView(c: Centre, digitMm: Float) = BoxWithConstraints(contentAlignment = Alignment.Center) {
     val p = LocalDockPalette.current
+    val oneMm = mm(1f)
+    val wMm = if (constraints.hasBoundedWidth) maxWidth / oneMm else Float.MAX_VALUE
+    val hMm = if (constraints.hasBoundedHeight) maxHeight / oneMm else Float.MAX_VALUE
     when (c) {
-        is Centre.Digits -> SegmentDigits(c.value, digitMm, if (c.idle) p.idle else p.digit)
-        is Centre.ListenBar -> ListenBar(c.segments, p.digit)
-        is Centre.Pips -> BigPips(c.level, p.digit)
-        Centre.Cross -> BigCross(p.fault)
-        is Centre.Qr -> QrCode(c.text, digitMm)
+        is Centre.Digits -> SegmentDigits(c.value, DockDimens.fitDigitMm(digitMm, wMm, hMm, c.value.toString().length), if (c.idle) p.idle else p.digit)
+        is Centre.ListenBar -> ListenBar(c.segments, p.digit, scale = DockDimens.fitScale(wMm, DockDimens.LISTEN_BAR_MM))
+        is Centre.Pips -> BigPips(c.level, p.digit, scale = DockDimens.fitScale(wMm, DockDimens.PIPS_MM))
+        Centre.Cross -> BigCross(p.fault, sizeMm = minOf(DockDimens.CROSS_MM, wMm, hMm))
+        is Centre.Qr -> QrCode(c.text, minOf(digitMm, wMm, hMm))
         Centre.Empty -> Unit
     }
 }

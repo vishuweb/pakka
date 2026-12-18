@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
@@ -71,6 +72,7 @@ import app.pakka.ui.setup.PairingScreen
 import app.pakka.ui.setup.SetupWizard
 import app.pakka.ui.theme.DayDock
 import app.pakka.ui.theme.NightDock
+import app.pakka.ui.theme.PakkaTheme
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -116,6 +118,12 @@ class DockActivity : ComponentActivity() {
     /** The back camera for the AC display (A11); the reader starts it at a tap once a crop is set up. */
     private val displayCamera by lazy { DisplayCamera(this, this) }
 
+    // configChanges keeps the activity on rotation; the display camera has to be told (the crop screen's picture).
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        display?.rotation?.let(displayCamera::setRotation)
+    }
+
     private val cameraGranted = mutableStateOf(false)
 
     /** A12 Step 2: a model file the child downloaded from the README link (the picker path of NFR-11). */
@@ -150,10 +158,6 @@ class DockActivity : ComponentActivity() {
             screenBrightness = DayDock.brightness
             preferredRefreshRate = 60f
         }
-        window.insetsController?.let {
-            it.hide(WindowInsets.Type.systemBars())
-            it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
         val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         val gallery = debuggable && intent.getBooleanExtra("gallery", false)
         // A16: the microphone is asked for only from its disclosure (FR-PRIV-5), in the setup wizard or alone after it.
@@ -168,181 +172,188 @@ class DockActivity : ComponentActivity() {
         container.displayReader.calibration?.let { displayCamera.configure(it.settings()) }
         container.displayReader.attach(displayCamera)
         setContent {
-            var overlay by remember { mutableStateOf(false) }
-            var pairingOpen by remember { mutableStateOf(false) }
-            var benchOpen by remember { mutableStateOf(false) }
-            var alertsOpen by remember { mutableStateOf(false) }
-            var cropOpen by remember { mutableStateOf(false) }
-            var drillOpen by remember { mutableStateOf(false) }
-            var testSetOn by remember { mutableStateOf(container.testSet?.on() == true) }
-            var start by remember { mutableStateOf(SetupFlow.start(container.setup.done(), micGranted.value)) }
-            var setupStep by rememberSaveable { mutableStateOf(SetupStep.ABOUT) }
-            var devices by remember { mutableStateOf(deviceSetup()) }
-            var alertsView by remember { mutableStateOf<AlertsView?>(null) }
-            var irInfo by remember { mutableStateOf(irInfo()) }
-            var galleryOpen by remember { mutableStateOf(gallery) }
-            var traces by remember { mutableStateOf(emptyList<String>()) }
-            var info by remember { mutableStateOf(debugInfo()) }
-            val refresh = { traces = container.traceFile.recent(); info = debugInfo() }
-            when {
-                galleryOpen -> Box {
-                    StatesGallery()
-                    if (!gallery) {
-                        BasicText(
-                            "Close", Modifier.align(Alignment.TopEnd).background(Color.White).clickable { galleryOpen = false }.padding(12.dp),
+            PakkaTheme {
+                var overlay by remember { mutableStateOf(false) }
+                var pairingOpen by remember { mutableStateOf(false) }
+                var benchOpen by remember { mutableStateOf(false) }
+                var alertsOpen by remember { mutableStateOf(false) }
+                var cropOpen by remember { mutableStateOf(false) }
+                var drillOpen by remember { mutableStateOf(false) }
+                var testSetOn by remember { mutableStateOf(container.testSet?.on() == true) }
+                var start by remember { mutableStateOf(SetupFlow.start(container.setup.done(), micGranted.value)) }
+                var setupStep by rememberSaveable { mutableStateOf(SetupStep.ABOUT) }
+                var devices by remember { mutableStateOf(deviceSetup()) }
+                var alertsView by remember { mutableStateOf<AlertsView?>(null) }
+                var irInfo by remember { mutableStateOf(irInfo()) }
+                var galleryOpen by remember { mutableStateOf(gallery) }
+                var traces by remember { mutableStateOf(emptyList<String>()) }
+                var info by remember { mutableStateOf(debugInfo()) }
+                val refresh = { traces = container.traceFile.recent(); info = debugInfo() }
+                when {
+                    galleryOpen -> Box {
+                        StatesGallery()
+                        if (!gallery) {
+                            BasicText(
+                                "Close", Modifier.align(Alignment.TopEnd).background(Color.White).clickable { galleryOpen = false }.padding(12.dp),
+                            )
+                        }
+                    }
+                    benchOpen -> IrBenchScreen(
+                        irInfo,
+                        run = { f, n ->
+                            val r = withContext(Dispatchers.IO) { IrBench(container.irHal).run(f.label, f.pattern, n) }
+                            container.traceFile.write(r.traceLine(System.currentTimeMillis()))
+                            r
+                        },
+                        onKeepLag = { container.keepIrLag(it); irInfo = irInfo() },
+                        onCap = { container.setIrCap(it); irInfo = irInfo() },
+                        onClose = { benchOpen = false; refresh() },
+                    )
+                    drillOpen -> {
+                        val state by container.powerRestore.drillState.collectAsState()
+                        val scope = rememberCoroutineScope()
+                        DrillScreen(
+                            passed = state.let { container.powerDrill.passed() }, state = state,
+                            onStart = { scope.launch { runCatching { container.powerRestore.drill() } } },
+                            onClose = { container.powerRestore.stopDrill(); drillOpen = false; refresh() },
+                        )
+                    }
+                    cropOpen -> {
+                        val setup = remember { CropSetup(displayCamera, container.displayReader) }
+                        var status by remember { mutableStateOf(container.displayReader.status()) }
+                        CropScreen(
+                            hasPermission = cameraGranted.value, status = status,
+                            setUp = container.displayReader.calibration != null,
+                            onAskPermission = { askCamera.launch(Manifest.permission.CAMERA) },
+                            picture = { z -> setup.picture(z) },
+                            check = { snap, quad, shown -> setup.check(snap, quad, shown) },
+                            onSave = { setup.save(it); status = container.displayReader.status() },
+                            onForget = { container.displayReader.forget(); status = container.displayReader.status() },
+                            onClose = { setup.close(); cropOpen = false; refresh() },
+                        )
+                    }
+                    alertsOpen -> alertsView?.let { v ->
+                        val reload: suspend () -> Unit = { alertsView = withContext(Dispatchers.IO) { alertsView() } }
+                        ConsentScreen(
+                            v,
+                            onRegister = { label, url, bot -> container.registerHome(label, url, bot).also { reload() } },
+                            onAllowed = { types -> container.setAllowed(types).also { reload() } },
+                            onOff = { container.alertsOff().also { reload() } },
+                            onClose = { alertsOpen = false; refresh() },
+                            defaultLabel = container.setup.profile()?.label ?: HomeLabel.MAA,
+                        )
+                    }
+                    pairingOpen -> {
+                        val progress by container.pairing.progress.collectAsState()
+                        PairingScreen(
+                            progress, demo = demo, canSend = container.canSend,
+                            onCalibrate = { BeepCalibration.record(container.hub) },
+                            onStart = { brand, on, set -> container.startPairing(brand, on, set) },
+                            onCheckAgain = { on -> container.runner.submit(ActionRequest.CheckPlacement(on)) },
+                            onStop = { container.pairing.stop() },
+                            onClose = { pairingOpen = false; refresh() },
+                        )
+                    }
+                    overlay -> DebugOverlay(
+                        traces, info,
+                        onDemo = { container.demoSwitchedOn = it; refresh() },
+                        onGallery = { galleryOpen = true },
+                        onExport = ::exportTrace,
+                        onPair = { pairingOpen = true },
+                        onBench = { irInfo = irInfo(); benchOpen = true },
+                        onForce = { container.forceFamily(it); window.decorView.postDelayed({ refresh() }, 300) },
+                        onAlerts = { alertsView = alertsView(); alertsOpen = true },
+                        onCrop = { cropOpen = true },
+                        onDrill = { drillOpen = true },
+                        onSetup = { container.setup.reset(); setupStep = SetupStep.ABOUT; start = SetupFlow.Start.WIZARD; overlay = false },
+                        onTestSet = { on ->
+                            container.testSet?.let { if (on) it.switchOn() else it.switchOff() }
+                            testSetOn = container.testSet?.on() == true
+                            refresh()
+                        },
+                        evalActions = container.evalTools?.actions.orEmpty(),
+                        onEval = { i -> container.evalTools?.run(i); window.decorView.postDelayed({ refresh() }, 300) },
+                        onTyped = { text ->
+                            if (text.isNotBlank()) {
+                                container.runner.submit(ActionRequest.Typed(text))
+                                overlay = false
+                            }
+                        },
+                        onPickModel = { pickModel.launch(arrayOf("*/*")) },
+                        revisions = ModelPins.ALL.map { it.revision.take(7) },
+                        onDownload = { i -> container.downloadModel(ModelPins.ALL[i]); refresh() },
+                        families = FORCEABLE,
+                        tvs = TvEncoders.all.map { it.id },
+                        fans = FanEncoders.all.map { it.id },
+                        onTv = { container.devices.setTv(it); devices = deviceSetup(); refresh() },
+                        onFan = { container.devices.setFan(it); devices = deviceSetup(); refresh() },
+                        onRefresh = refresh,
+                        onClose = { overlay = false },
+                    )
+                    start == SetupFlow.Start.WIZARD -> SetupWizard(
+                        step = setupStep, onStep = { setupStep = it },
+                        micGranted = micGranted.value, micAnswers = micAnswers.intValue, profile = container.setup.profile(),
+                        onAskMic = { askMic.launch(Manifest.permission.RECORD_AUDIO) },
+                        onProfile = { container.setup.save(it) },
+                        onPair = { pairingOpen = true },
+                        onCrop = { cropOpen = true },
+                        onAlerts = { alertsView = alertsView(); alertsOpen = true },
+                        onDrill = { drillOpen = true },
+                        devices = devices,
+                        onDevices = object : DeviceSetupActions {
+                            val store = container.devices
+                            override fun pickTv(id: String?) { store.setTv(id); devices = deviceSetup() }
+                            override fun pickStb(id: String?) { store.setStb(id); devices = deviceSetup() }
+                            override fun pickFan(id: String?) { store.setFan(id); devices = deviceSetup() }
+                            override fun favourite(slot: Int, digits: String?) { store.setFavourite(slot, digits); devices = deviceSetup() }
+                            override fun test(device: TestDevice) = container.runner.submit(ActionRequest.DeviceTest(device))
+                            override fun tested(device: TestDevice, ok: Boolean) {
+                                when (device) {
+                                    TestDevice.TV -> store.setTvTested(ok)
+                                    TestDevice.STB -> store.setStbTested(ok)
+                                    TestDevice.FAN -> store.setFanTested(ok)
+                                }
+                                devices = deviceSetup()
+                            }
+                            override fun fanBeeps(beeps: Boolean) { store.setFanBeeps(beeps); devices = deviceSetup() }
+                        },
+                        checklist = { container.setupChecklist(micGranted.value) },
+                        onFinish = { container.setup.finish(System.currentTimeMillis()); start = SetupFlow.Start.DOCK; refresh() },
+                    )
+                    start == SetupFlow.Start.MIC_ONLY -> MicDisclosure(
+                        micAnswers = micAnswers.intValue,
+                        onAskMic = { askMic.launch(Manifest.permission.RECORD_AUDIO) },
+                        onDone = { start = SetupFlow.Start.DOCK },
+                    )
+                    else -> {
+                        val ui by vm.ui.collectAsState()
+                        val night by vm.night.collectAsState()
+                        val chupOn by vm.chupOn.collectAsState()
+                        // FR-NIGHT-4 and A17 Step 2: the dimmest level at night and in chup (face down, nobody reads it).
+                        LaunchedEffect(night, chupOn) {
+                            window.attributes = window.attributes.apply {
+                                screenBrightness = if (night || chupOn) NightDock.brightness else DayDock.brightness
+                            }
+                        }
+                        val receipt by vm.receipt.collectAsState()
+                        val demoAc = if (demo) container.virtualAc.state.collectAsState().value else null
+                        val typed by container.runner.typed.collectAsState()
+                        val notice = listOfNotNull(
+                            "Typed command".takeIf { typed },
+                            "Test-set capture on".takeIf { testSetOn },
+                        ).joinToString(" · ").ifEmpty { null }
+                        DockScreen(
+                            ui, night = night, receipt = receipt, onTalkAreaTap = { router.onTalkArea() },
+                            onTalkAreaLongPress = { refresh(); overlay = true }, demoAc = demoAc, notice = notice,
                         )
                     }
                 }
-                benchOpen -> IrBenchScreen(
-                    irInfo,
-                    run = { f, n ->
-                        val r = withContext(Dispatchers.IO) { IrBench(container.irHal).run(f.label, f.pattern, n) }
-                        container.traceFile.write(r.traceLine(System.currentTimeMillis()))
-                        r
-                    },
-                    onKeepLag = { container.keepIrLag(it); irInfo = irInfo() },
-                    onCap = { container.setIrCap(it); irInfo = irInfo() },
-                    onClose = { benchOpen = false; refresh() },
-                )
-                drillOpen -> {
-                    val state by container.powerRestore.drillState.collectAsState()
-                    val scope = rememberCoroutineScope()
-                    DrillScreen(
-                        passed = state.let { container.powerDrill.passed() }, state = state,
-                        onStart = { scope.launch { runCatching { container.powerRestore.drill() } } },
-                        onClose = { container.powerRestore.stopDrill(); drillOpen = false; refresh() },
-                    )
-                }
-                cropOpen -> {
-                    val setup = remember { CropSetup(displayCamera, container.displayReader) }
-                    var status by remember { mutableStateOf(container.displayReader.status()) }
-                    CropScreen(
-                        hasPermission = cameraGranted.value, status = status,
-                        setUp = container.displayReader.calibration != null,
-                        onAskPermission = { askCamera.launch(Manifest.permission.CAMERA) },
-                        picture = { z -> setup.picture(z) },
-                        check = { snap, quad, shown -> setup.check(snap, quad, shown) },
-                        onSave = { setup.save(it); status = container.displayReader.status() },
-                        onForget = { container.displayReader.forget(); status = container.displayReader.status() },
-                        onClose = { setup.close(); cropOpen = false; refresh() },
-                    )
-                }
-                alertsOpen -> alertsView?.let { v ->
-                    val reload: suspend () -> Unit = { alertsView = withContext(Dispatchers.IO) { alertsView() } }
-                    ConsentScreen(
-                        v,
-                        onRegister = { label, url, bot -> container.registerHome(label, url, bot).also { reload() } },
-                        onAllowed = { types -> container.setAllowed(types).also { reload() } },
-                        onOff = { container.alertsOff().also { reload() } },
-                        onClose = { alertsOpen = false; refresh() },
-                        defaultLabel = container.setup.profile()?.label ?: HomeLabel.MAA,
-                    )
-                }
-                pairingOpen -> {
-                    val progress by container.pairing.progress.collectAsState()
-                    PairingScreen(
-                        progress, demo = demo, canSend = container.canSend,
-                        onCalibrate = { BeepCalibration.record(container.hub) },
-                        onStart = { brand, on, set -> container.startPairing(brand, on, set) },
-                        onCheckAgain = { on -> container.runner.submit(ActionRequest.CheckPlacement(on)) },
-                        onStop = { container.pairing.stop() },
-                        onClose = { pairingOpen = false; refresh() },
-                    )
-                }
-                overlay -> DebugOverlay(
-                    traces, info,
-                    onDemo = { container.demoSwitchedOn = it; refresh() },
-                    onGallery = { galleryOpen = true },
-                    onExport = ::exportTrace,
-                    onPair = { pairingOpen = true },
-                    onBench = { irInfo = irInfo(); benchOpen = true },
-                    onForce = { container.forceFamily(it); window.decorView.postDelayed({ refresh() }, 300) },
-                    onAlerts = { alertsView = alertsView(); alertsOpen = true },
-                    onCrop = { cropOpen = true },
-                    onDrill = { drillOpen = true },
-                    onSetup = { container.setup.reset(); setupStep = SetupStep.ABOUT; start = SetupFlow.Start.WIZARD; overlay = false },
-                    onTestSet = { on ->
-                        container.testSet?.let { if (on) it.switchOn() else it.switchOff() }
-                        testSetOn = container.testSet?.on() == true
-                        refresh()
-                    },
-                    evalActions = container.evalTools?.actions.orEmpty(),
-                    onEval = { i -> container.evalTools?.run(i); window.decorView.postDelayed({ refresh() }, 300) },
-                    onTyped = { text ->
-                        if (text.isNotBlank()) {
-                            container.runner.submit(ActionRequest.Typed(text))
-                            overlay = false
-                        }
-                    },
-                    onPickModel = { pickModel.launch(arrayOf("*/*")) },
-                    revisions = ModelPins.ALL.map { it.revision.take(7) },
-                    onDownload = { i -> container.downloadModel(ModelPins.ALL[i]); refresh() },
-                    families = FORCEABLE,
-                    tvs = TvEncoders.all.map { it.id },
-                    fans = FanEncoders.all.map { it.id },
-                    onTv = { container.devices.setTv(it); devices = deviceSetup(); refresh() },
-                    onFan = { container.devices.setFan(it); devices = deviceSetup(); refresh() },
-                    onRefresh = refresh,
-                    onClose = { overlay = false },
-                )
-                start == SetupFlow.Start.WIZARD -> SetupWizard(
-                    step = setupStep, onStep = { setupStep = it },
-                    micGranted = micGranted.value, micAnswers = micAnswers.intValue, profile = container.setup.profile(),
-                    onAskMic = { askMic.launch(Manifest.permission.RECORD_AUDIO) },
-                    onProfile = { container.setup.save(it) },
-                    onPair = { pairingOpen = true },
-                    onCrop = { cropOpen = true },
-                    onAlerts = { alertsView = alertsView(); alertsOpen = true },
-                    onDrill = { drillOpen = true },
-                    devices = devices,
-                    onDevices = object : DeviceSetupActions {
-                        val store = container.devices
-                        override fun pickTv(id: String?) { store.setTv(id); devices = deviceSetup() }
-                        override fun pickStb(id: String?) { store.setStb(id); devices = deviceSetup() }
-                        override fun pickFan(id: String?) { store.setFan(id); devices = deviceSetup() }
-                        override fun favourite(slot: Int, digits: String?) { store.setFavourite(slot, digits); devices = deviceSetup() }
-                        override fun test(device: TestDevice) = container.runner.submit(ActionRequest.DeviceTest(device))
-                        override fun tested(device: TestDevice, ok: Boolean) {
-                            when (device) {
-                                TestDevice.TV -> store.setTvTested(ok)
-                                TestDevice.STB -> store.setStbTested(ok)
-                                TestDevice.FAN -> store.setFanTested(ok)
-                            }
-                            devices = deviceSetup()
-                        }
-                        override fun fanBeeps(beeps: Boolean) { store.setFanBeeps(beeps); devices = deviceSetup() }
-                    },
-                    checklist = { container.setupChecklist(micGranted.value) },
-                    onFinish = { container.setup.finish(System.currentTimeMillis()); start = SetupFlow.Start.DOCK; refresh() },
-                )
-                start == SetupFlow.Start.MIC_ONLY -> MicDisclosure(
-                    micAnswers = micAnswers.intValue,
-                    onAskMic = { askMic.launch(Manifest.permission.RECORD_AUDIO) },
-                    onDone = { start = SetupFlow.Start.DOCK },
-                )
-                else -> {
-                    val ui by vm.ui.collectAsState()
-                    val night by vm.night.collectAsState()
-                    val chupOn by vm.chupOn.collectAsState()
-                    // FR-NIGHT-4 and A17 Step 2: the dimmest level at night and in chup (face down, nobody reads it).
-                    LaunchedEffect(night, chupOn) {
-                        window.attributes = window.attributes.apply {
-                            screenBrightness = if (night || chupOn) NightDock.brightness else DayDock.brightness
-                        }
-                    }
-                    val receipt by vm.receipt.collectAsState()
-                    val demoAc = if (demo) container.virtualAc.state.collectAsState().value else null
-                    val typed by container.runner.typed.collectAsState()
-                    val notice = listOfNotNull(
-                        "Typed command".takeIf { typed },
-                        "Test-set capture on".takeIf { testSetOn },
-                    ).joinToString(" · ").ifEmpty { null }
-                    DockScreen(
-                        ui, night = night, receipt = receipt, onTalkAreaTap = { router.onTalkArea() },
-                        onTalkAreaLongPress = { refresh(); overlay = true }, demoAc = demoAc, notice = notice,
-                    )
-                }
             }
+        }
+        // After setContent: before the window has its view, Android 16 throws from getInsetsController (found on a realme phone, 19 Dec).
+        window.insetsController?.let {
+            it.hide(WindowInsets.Type.systemBars())
+            it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }
 

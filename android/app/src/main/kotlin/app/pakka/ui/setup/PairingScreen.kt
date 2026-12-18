@@ -1,22 +1,10 @@
 package app.pakka.ui.setup
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,11 +14,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.pakka.core.audio.BeepEvent
 import app.pakka.core.audio.dsp.BeepTemplate
 import app.pakka.core.pairing.PairingResult
@@ -40,6 +26,13 @@ import app.pakka.pairing.PairingOutcome
 import app.pakka.pairing.PairingProgress
 import app.pakka.pairing.Placement
 import app.pakka.pairing.PlacementResult
+import app.pakka.ui.theme.PakkaButton
+import app.pakka.ui.theme.PakkaChipRow
+import app.pakka.ui.theme.PakkaProgress
+import app.pakka.ui.theme.PakkaScreen
+import app.pakka.ui.theme.PakkaText
+import app.pakka.ui.theme.PakkaTextButton
+import app.pakka.ui.theme.PakkaTheme
 import app.pakka.ui.theme.SetupColors
 import kotlinx.coroutines.launch
 
@@ -87,15 +80,7 @@ fun PairingScreen(
     val scope = rememberCoroutineScope()
     val running = started && shown !is PairingProgress.Finished && shown !is PairingProgress.PlacementChecked
 
-    Column(
-        Modifier.fillMaxSize().background(c.surface).padding(16.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Pair the AC", 22, FontWeight.SemiBold)
-            Box(Modifier.weight(1f))
-            if (running) Button("Stop pairing", onClick = onStop) else Button("Close", onClick = onClose)
-        }
+    PakkaScreen("Pair the AC", onBack = onClose, backEnabled = !running, spacing = 12.dp, actions = { if (running) PakkaTextButton("Stop pairing", onClick = onStop) }) {
         when {
             !started -> {
                 if (!canSend) Text("This phone has no IR emitter, so it can pair only the virtual AC in demo mode.", 15, color = c.fault)
@@ -201,57 +186,35 @@ private fun Placement(p: PlacementResult, onCheckAgain: () -> Unit) {
 }
 
 @Composable
-private fun Bar(fraction: Float) {
-    val f = fraction.coerceIn(0f, 1f)
-    Box(Modifier.fillMaxWidth().height(14.dp).border(1.dp, SetupColors.outline, RoundedCornerShape(7.dp))) {
-        if (f > 0f) Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(SetupColors.mango, RoundedCornerShape(7.dp)))
-    }
-}
+private fun Bar(fraction: Float) = PakkaProgress(fraction)
 
 @Composable
-private fun Chips(labels: List<String>, selected: Int, onPick: (Int) -> Unit) =
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        labels.forEachIndexed { i, l ->
-            val on = i == selected
-            BasicText(
-                l,
-                Modifier.border(if (on) 2.dp else 1.dp, if (on) SetupColors.ink else SetupColors.outline, RoundedCornerShape(16.dp))
-                    .background(if (on) SetupColors.panel else Color.Transparent, RoundedCornerShape(16.dp))
-                    .clickable { onPick(i) }.padding(horizontal = 14.dp, vertical = 8.dp),
-                style = TextStyle(color = SetupColors.ink, fontSize = 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal),
-            )
-        }
-    }
+private fun Chips(labels: List<String>, selected: Int, onPick: (Int) -> Unit) = PakkaChipRow(labels, selected, onPick = onPick)
 
 @Composable
-private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) =
-    BasicText(text, style = TextStyle(color = color, fontSize = size.sp, fontWeight = weight))
+private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) = PakkaText(text, size, weight, color)
 
 @Composable
-private fun Button(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val ink = if (enabled) SetupColors.ink else SetupColors.outline
-    BasicText(
-        label,
-        Modifier.border(1.dp, ink, RoundedCornerShape(6.dp)).clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        style = TextStyle(color = ink, fontSize = 16.sp, fontWeight = FontWeight.Medium),
-    )
-}
+private fun Button(label: String, enabled: Boolean = true, onClick: () -> Unit) = PakkaButton(label, enabled, onClick = onClick)
 
 @Preview(widthDp = 720, heightDp = 340)
 @Composable
 private fun PairingFormPreview() {
-    PairingScreen(PairingProgress.Idle, demo = true, canSend = true, onCalibrate = { emptyList() }, onStart = { _, _, _ -> },
-        onCheckAgain = {}, onStop = {}, onClose = {})
+    PakkaTheme {
+        PairingScreen(PairingProgress.Idle, demo = true, canSend = true, onCalibrate = { emptyList() }, onStart = { _, _, _ -> },
+            onCheckAgain = {}, onStop = {}, onClose = {})
+    }
 }
 
 @Preview(widthDp = 720, heightDp = 340)
 @Composable
 private fun PairingResultPreview() {
-    Column(Modifier.background(SetupColors.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Result(
-            PairingOutcome(PairingResult.Paired("VOLTAS", 0.996), 3, PlacementResult(4), emptyMap(), emptyList(), emptyList(), OutcomeLevel.ACKNOWLEDGED),
-            onCheckAgain = {}, onDone = {},
-        )
+    PakkaTheme {
+        Column(Modifier.background(SetupColors.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Result(
+                PairingOutcome(PairingResult.Paired("VOLTAS", 0.996), 3, PlacementResult(4), emptyMap(), emptyList(), emptyList(), OutcomeLevel.ACKNOWLEDGED),
+                onCheckAgain = {}, onDone = {},
+            )
+        }
     }
 }
