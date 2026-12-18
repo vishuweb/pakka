@@ -55,6 +55,8 @@ import app.pakka.pairing.PrefsPairedAcStore
 import app.pakka.schedule.AndroidAlarms
 import app.pakka.schedule.OffTimeScheduler
 import app.pakka.schedule.PrefsOffTimeStore
+import app.pakka.setup.PrefsSetupStore
+import app.pakka.setup.SetupStore
 import app.pakka.speech.ListenResult
 import app.pakka.speech.Listener
 import app.pakka.speech.ModelFiles
@@ -280,6 +282,9 @@ class AppContainer(val context: Context) {
         alertSender.drain()
         if (deleted) "Alerts are off. Nothing is sent." else "Alerts are off on this phone and nothing is sent. The relay couldn't be reached to delete this home."
     }
+
+    /** A16: first-run setup done, and who Pakka is for. */
+    val setup: SetupStore by lazy { PrefsSetupStore(context) }
 
     /** NFR-7: thermal headroom, read at most every 10 s. */
     val thermal: ThermalGate by lazy {

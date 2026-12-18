@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +37,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import app.pakka.PakkaApp
+import app.pakka.alerts.HomeLabel
 import app.pakka.camera.CropSetup
 import app.pakka.camera.DisplayCamera
 import app.pakka.camera.settings
@@ -47,6 +50,8 @@ import app.pakka.eval.IrInfo
 import app.pakka.input.KeyRouter
 import app.pakka.llm.ModelPins
 import app.pakka.pairing.BeepCalibration
+import app.pakka.setup.SetupFlow
+import app.pakka.setup.SetupStep
 import app.pakka.ui.debug.DebugInfo
 import app.pakka.ui.debug.DebugOverlay
 import app.pakka.ui.dock.DockScreen
@@ -54,7 +59,9 @@ import app.pakka.ui.dock.StatesGallery
 import app.pakka.ui.setup.AlertsView
 import app.pakka.ui.setup.ConsentScreen
 import app.pakka.ui.setup.CropScreen
+import app.pakka.ui.setup.MicDisclosure
 import app.pakka.ui.setup.PairingScreen
+import app.pakka.ui.setup.SetupWizard
 import app.pakka.ui.theme.DayDock
 import java.time.Instant
 import java.time.ZoneId
@@ -90,7 +97,11 @@ class DockActivity : ComponentActivity() {
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         Log.i(TAG, "microphone permission: $granted")
+        micGranted.value = granted
+        micAnswers.intValue++
     }
+    private val micGranted = mutableStateOf(false)
+    private val micAnswers = mutableIntStateOf(0)
 
     /** The back camera for the AC display (A11); the reader starts it at a tap once a crop is set up. */
     private val displayCamera by lazy { DisplayCamera(this, this) }
@@ -135,10 +146,8 @@ class DockActivity : ComponentActivity() {
         }
         val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         val gallery = debuggable && intent.getBooleanExtra("gallery", false)
-        // The setup wizard (A16) asks with an explanation; until then the dock asks once.
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            askMic.launch(Manifest.permission.RECORD_AUDIO)
-        }
+        // A16: the microphone is asked for only from its disclosure (FR-PRIV-5), in the setup wizard or alone after it.
+        micGranted.value = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val demo = container.demoMode
         cameraGranted.value = displayCamera.hasPermission()
         container.startModel()
@@ -151,6 +160,8 @@ class DockActivity : ComponentActivity() {
             var alertsOpen by remember { mutableStateOf(false) }
             var cropOpen by remember { mutableStateOf(false) }
             var testSetOn by remember { mutableStateOf(container.testSet?.on() == true) }
+            var start by remember { mutableStateOf(SetupFlow.start(container.setup.done(), micGranted.value)) }
+            var setupStep by rememberSaveable { mutableStateOf(SetupStep.ABOUT) }
             var alertsView by remember { mutableStateOf<AlertsView?>(null) }
             var irInfo by remember { mutableStateOf(irInfo()) }
             var galleryOpen by remember { mutableStateOf(gallery) }
@@ -199,6 +210,7 @@ class DockActivity : ComponentActivity() {
                         onAllowed = { types -> container.setAllowed(types).also { reload() } },
                         onOff = { container.alertsOff().also { reload() } },
                         onClose = { alertsOpen = false; refresh() },
+                        defaultLabel = container.setup.profile()?.label ?: HomeLabel.MAA,
                     )
                 }
                 pairingOpen -> {
@@ -222,6 +234,7 @@ class DockActivity : ComponentActivity() {
                     onForce = { container.forceFamily(it); window.decorView.postDelayed({ refresh() }, 300) },
                     onAlerts = { alertsView = alertsView(); alertsOpen = true },
                     onCrop = { cropOpen = true },
+                    onSetup = { container.setup.reset(); setupStep = SetupStep.ABOUT; start = SetupFlow.Start.WIZARD; overlay = false },
                     onTestSet = { on ->
                         container.testSet?.let { if (on) it.switchOn() else it.switchOff() }
                         testSetOn = container.testSet?.on() == true
@@ -241,6 +254,21 @@ class DockActivity : ComponentActivity() {
                     families = FORCEABLE,
                     onRefresh = refresh,
                     onClose = { overlay = false },
+                )
+                start == SetupFlow.Start.WIZARD -> SetupWizard(
+                    step = setupStep, onStep = { setupStep = it },
+                    micGranted = micGranted.value, micAnswers = micAnswers.intValue, profile = container.setup.profile(),
+                    onAskMic = { askMic.launch(Manifest.permission.RECORD_AUDIO) },
+                    onProfile = { container.setup.save(it) },
+                    onPair = { pairingOpen = true },
+                    onCrop = { cropOpen = true },
+                    onAlerts = { alertsView = alertsView(); alertsOpen = true },
+                    onFinish = { container.setup.finish(System.currentTimeMillis()); start = SetupFlow.Start.DOCK; refresh() },
+                )
+                start == SetupFlow.Start.MIC_ONLY -> MicDisclosure(
+                    micAnswers = micAnswers.intValue,
+                    onAskMic = { askMic.launch(Manifest.permission.RECORD_AUDIO) },
+                    onDone = { start = SetupFlow.Start.DOCK },
                 )
                 else -> {
                     val ui by vm.ui.collectAsState()

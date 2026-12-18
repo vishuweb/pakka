@@ -68,6 +68,7 @@ fun DebugOverlay(
     onForce: (String?) -> Unit,
     onAlerts: () -> Unit,
     onCrop: () -> Unit,
+    onSetup: () -> Unit,
     onTestSet: (Boolean) -> Unit,
     evalActions: List<String>,
     onEval: (Int) -> Unit,
@@ -117,6 +118,7 @@ fun DebugOverlay(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Display: ${info.display}", 14)
             Button("Display crop", onCrop)
+            Button("Set up again", onSetup)
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Force a family:", 13)
@@ -216,6 +218,6 @@ private fun DebugOverlayPreview() {
             "{\"tap_ts\":1797582600000,\"path\":\"grammar\",\"readback\":\"ac n26 haan_ho_to_button\",\"ir_ms\":51,\"verify\":\"ACKNOWLEDGED\",\"total_ms\":9200,\"beep_delay_ms\":[300],\"retries\":0,\"simulated\":true}",
         ),
         info = DebugInfo(0.31f, demoActive = true, demoSwitchedOn = false, hasIrEmitter = false, offTime = "04:00", acFamily = "VOLTAS (paired, 1 copy)"),
-        onDemo = {}, onGallery = {}, onExport = {}, onPair = {}, onBench = {}, onForce = {}, onAlerts = {}, onCrop = {}, onTestSet = {}, evalActions = emptyList(), onEval = {}, onTyped = {}, onPickModel = {}, revisions = listOf("7fa1d78", "ee5aff3"), onDownload = {}, families = listOf("LG", "VOLTAS", "GREE"), onRefresh = {}, onClose = {},
+        onDemo = {}, onGallery = {}, onExport = {}, onPair = {}, onBench = {}, onForce = {}, onAlerts = {}, onCrop = {}, onSetup = {}, onTestSet = {}, evalActions = emptyList(), onEval = {}, onTyped = {}, onPickModel = {}, revisions = listOf("7fa1d78", "ee5aff3"), onDownload = {}, families = listOf("LG", "VOLTAS", "GREE"), onRefresh = {}, onClose = {},
     )
 }

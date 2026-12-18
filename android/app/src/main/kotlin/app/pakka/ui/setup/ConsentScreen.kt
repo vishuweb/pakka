@@ -64,9 +64,10 @@ fun ConsentScreen(
     onAllowed: suspend (Set<FaultType>) -> String?,
     onOff: suspend () -> String,
     onClose: () -> Unit,
+    defaultLabel: HomeLabel = HomeLabel.MAA,
 ) {
     val c = SetupColors
-    var label by remember { mutableStateOf(view.account?.label ?: HomeLabel.MAA) }
+    var label by remember { mutableStateOf(view.account?.label ?: defaultLabel) }
     var url by remember { mutableStateOf(view.relayUrl.orEmpty()) }
     var bot by remember { mutableStateOf(view.botName.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
