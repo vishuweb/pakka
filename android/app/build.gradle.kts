@@ -3,6 +3,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// A19: the release key comes from ~/.gradle/gradle.properties, never the repo: pakka.keystore (the file's path),
+// pakka.keystore.password, pakka.key.alias and pakka.key.password. Without all four, the release and eval builds are
+// signed with the debug key (so a clean clone still builds), and the build says so.
+val releaseKey = listOf("pakka.keystore", "pakka.keystore.password", "pakka.key.alias", "pakka.key.password")
+    .associateWith { providers.gradleProperty(it).orNull }
+
 android {
     namespace = "app.pakka"
     // Compose 1.13.1 needs API 37.1 or later (plan said 37).
@@ -19,13 +25,25 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
 
+    signingConfigs {
+        if (releaseKey.values.all { !it.isNullOrBlank() }) {
+            create("release") {
+                storeFile = file(releaseKey.getValue("pakka.keystore")!!)
+                storePassword = releaseKey.getValue("pakka.keystore.password")
+                keyAlias = releaseKey.getValue("pakka.key.alias")
+                keyPassword = releaseKey.getValue("pakka.key.password")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // The debug key until the release task (A19), so the release APK installs before the real key exists.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug").also {
+                logger.warn("pakka: no release key in ~/.gradle/gradle.properties, so the release build is signed with the debug key")
+            }
         }
         // A18: the eval build, the release build plus the consented test-set capture (src/eval). It installs next to
         // the release app; the release and debug builds have no capture code at all (src/release, src/debug).
