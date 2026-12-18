@@ -43,11 +43,15 @@ class MicBeepSource(
                 hub.window(maxMs, MicPurpose.VERIFY) { frames ->
                     val d = detector()
                     open.complete(Unit)
-                    frames.collect { f ->
-                        events += d.feed(f)
-                        upTo.value = f.t0Ns + f.samples.size * 1_000_000_000L / f.sampleRate
+                    try {
+                        frames.collect { f ->
+                            events += d.feed(f)
+                            upTo.value = f.t0Ns + f.samples.size * 1_000_000_000L / f.sampleRate
+                        }
+                    } finally {
+                        // beeps() ends the window by cancelling it, so the flush must run on cancel too, or a beep the detector still holds is lost.
+                        events += d.flush()
                     }
-                    events += d.flush()
                 }
             } catch (e: Exception) {
                 open.completeExceptionally(e)

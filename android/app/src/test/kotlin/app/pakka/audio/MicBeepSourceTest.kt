@@ -1,6 +1,7 @@
 package app.pakka.audio
 
 import app.pakka.core.audio.AudioFrame
+import app.pakka.core.audio.BeepEvent
 import app.pakka.core.audio.dsp.Synth
 import app.pakka.core.privacy.Receipt
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -73,6 +74,51 @@ class MicBeepSourceTest {
         delay(400)
         val endNs = testScheduler.currentTime * 1_000_000L
         assertEquals(emptyList(), src.beeps(endNs, 1_200))
+    }
+
+    /**
+     * Pulses (length to gap after it) of a 2.7 kHz, -20 dB sine starting [onsetMs] after a 50 ms frame that follows
+     * [MicBeepSource.arm]; returns the frame's time and what a 1.2 s window from it hears.
+     */
+    private suspend fun TestScope.heardFrom(onsetMs: Int, vararg pulses: Pair<Int, Int>): Pair<Long, List<BeepEvent>> {
+        val audio = room(8_000)   // longer than the window, so the window is closed by beeps(), not by the audio ending
+        var at = MicBeepSource.LEAD_MS.toInt() + 50 + onsetMs
+        for ((len, gap) in pulses) {
+            Synth.put(audio, Synth.sine(2_700.0, len, -20.0), at)
+            at += len + gap
+        }
+        val (src, hub) = source(audio)
+        src.arm()
+        val endNs = (testScheduler.currentTime + 50) * 1_000_000L
+        delay(50)
+        val heard = src.beeps(afterNs = endNs, windowMs = 1_200)
+        assertEquals(0, hub.openWindows, "the mic closes after the window")
+        return endNs to heard
+    }
+
+    private fun assertOneBeepAt(onsetMs: Int, endNs: Long, heard: List<BeepEvent>): BeepEvent {
+        assertEquals(1, heard.size, "$heard")
+        val delayMs = (heard[0].onsetNs - endNs) / 1_000_000.0
+        assertTrue(abs(delayMs - onsetMs) < 10, "onset $delayMs ms after the frame")
+        return heard[0]
+    }
+
+    @Test
+    fun aBeepThatStartsLateInTheWindowIsKept() = runTest {
+        val (endNs, heard) = heardFrom(1_150, 200 to 0)
+        assertOneBeepAt(1_150, endNs, heard)
+    }
+
+    @Test
+    fun aDoubleBeepLateInTheWindowIsOneBeep() = runTest {
+        val (endNs, heard) = heardFrom(1_000, 100 to 150, 100 to 0)
+        assertEquals(2, assertOneBeepAt(1_000, endNs, heard).count)
+    }
+
+    @Test
+    fun aLongStopBeepIsKept() = runTest {
+        val (endNs, heard) = heardFrom(800, 700 to 0)
+        assertOneBeepAt(800, endNs, heard)
     }
 
     @Test
