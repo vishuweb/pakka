@@ -14,6 +14,7 @@ import app.pakka.core.ir.Encoders
 import app.pakka.core.ir.FakeIrPort
 import app.pakka.core.ir.fan.AtombergFan
 import app.pakka.core.ir.tv.LgTv
+import app.pakka.core.ir.tv.TvKey
 import app.pakka.core.model.AcState
 import app.pakka.core.model.DisplayRead
 import app.pakka.core.night.NightPolicy
@@ -197,6 +198,42 @@ class ActionRunnerTest {
     }
 
     private val four = Clip.Hour(4, DayPart.SUBAH)
+
+    // ---- A16 step 8: device tests -------------------------------------------------------------------------------
+
+    @Test
+    fun theTvTestSendsOneVolumeUpWithNoReadBackOrSoundCheck() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), home = withTvAndFan)
+        r.runner.submit(ActionRequest.DeviceTest(TestDevice.TV))
+        r.done(1)
+        assertEquals(listOf(LgTv.key(TvKey.VOL_UP)), r.port.sent)
+        assertTrue(r.voice.said.isEmpty() && r.windows.isEmpty())
+        assertTrue("\"path\":\"device_test\"" in r.trace[0], r.trace[0])
+        assertEquals(DockPhase.IDLE, r.runner.phase.value)
+    }
+
+    @Test
+    fun theFanTestSendsSpeed2AndNothingWithNoFan() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), home = withTvAndFan)
+        r.runner.submit(ActionRequest.DeviceTest(TestDevice.FAN))
+        r.done(1)
+        assertEquals(listOf(AtombergFan.speed(2)), r.port.sent)
+
+        val none = Rig(this, LocalTime.of(15, 0))
+        none.runner.submit(ActionRequest.DeviceTest(TestDevice.FAN))
+        none.runner.submit(ActionRequest.DeviceTest(TestDevice.TV))
+        none.done(2)
+        assertTrue(none.port.sent.isEmpty())
+    }
+
+    @Test
+    fun repeatedDeviceTestsStayInsideTheRateLimit() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), home = withTvAndFan)
+        repeat(8) { r.runner.submit(ActionRequest.DeviceTest(TestDevice.TV)) }
+        r.done(8)
+        assertEquals(6, r.port.sent.size, "at most 6 commands a minute, tests included")
+        assertTrue("\"rate_limited\":true" in r.trace.last(), r.trace.last())
+    }
 
     // ---- A17: chup ------------------------------------------------------------------------------------------------
 
@@ -744,7 +781,8 @@ class ActionRunnerTest {
         assertEquals(6, r.port.sent.size, "at most 6 commands a minute")
         assertEquals(VoiceLines.v04(), r.voice.said.last())
         assertEquals(emptyList(), r.alerts.snapshot())
-        assertTrue("\"verify\":null" in r.trace.last(), r.trace.last())
+        assertTrue("\"verify\":null" in r.trace.last() && "\"rate_limited\":true" in r.trace.last(), r.trace.last())
+        assertTrue("\"rate_limited\":false" in r.trace.first(), r.trace.first())
     }
 
     @Test

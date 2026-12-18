@@ -65,6 +65,7 @@ import app.pakka.schedule.AndroidAlarms
 import app.pakka.schedule.OffTimeScheduler
 import app.pakka.schedule.PrefsOffTimeStore
 import app.pakka.setup.PrefsSetupStore
+import app.pakka.setup.SetupChecklist
 import app.pakka.setup.SetupStore
 import app.pakka.speech.ListenResult
 import app.pakka.speech.Listener
@@ -255,6 +256,18 @@ class AppContainer(val context: Context) {
         if (demoMode) virtualAc.hide(VirtualAc.Hidden.Protocol(id ?: VirtualAc.DEFAULT_FAMILY))
         runner.submit(ActionRequest.ForceFamily(id))
     }
+
+    /** Wizard step 12 (A16): what is set up, off, or still to do. */
+    fun setupChecklist(micGranted: Boolean): List<SetupChecklist.Item> = SetupChecklist.items(
+        mic = micGranted,
+        ac = pairedStore.load()?.id,
+        demo = demoMode,
+        crop = !demoMode && displayReader.isSetUp(),
+        tv = devices.tv(), tvTested = devices.tvTested(),
+        fan = devices.fan(), fanTested = devices.fanTested(),
+        drill = powerDrill.passed(),
+        alerts = alertSettings.account() != null,
+    )
 
     /** The AC the runner sends to: the paired (or forced) family; in demo mode with none, the virtual AC's default. */
     private fun home(): Home {

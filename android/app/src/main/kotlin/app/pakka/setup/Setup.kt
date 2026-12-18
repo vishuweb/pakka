@@ -5,10 +5,13 @@ import androidx.core.content.edit
 import app.pakka.alerts.HomeLabel
 import app.pakka.core.power.DrillCheck
 
-/** A16 (Round 2, spec §11.1): the short consent screen, the mic disclosure, the profile, then the existing setup screens. */
-enum class SetupStep { ABOUT, MIC, PROFILE, NEXT_STEPS }
+/**
+ * A16: the short consent screen, the mic disclosure, the profile, the AC's setup screens, the TV and fan (UI-UX §4.3
+ * step 8), and the finish list (step 12).
+ */
+enum class SetupStep { ABOUT, MIC, PROFILE, NEXT_STEPS, DEVICES, FINISH }
 
-/** Who Pakka is for. The label pre-fills the alert registration; the demo profile is Maa. TV and fan come with A14. */
+/** Who Pakka is for. The label pre-fills the alert registration; the demo profile is Maa. */
 data class Profile(val label: HomeLabel) {
     fun encode() = "v1;label=${label.name}"
 
@@ -79,6 +82,42 @@ class SetupFlow(private val micGranted: () -> Boolean, from: SetupStep = SetupSt
     }
 }
 
+/** Wizard step 12 (UI-UX §4.3): what is set up, what was left off by choice, and what is still missing. */
+object SetupChecklist {
+    enum class State { DONE, OFF, MISSING }
+
+    data class Item(val label: String, val state: State, val note: String)
+
+    /** [ac]: the paired or forced family; [drill]: the power-cut check's result, null if never run. */
+    fun items(
+        mic: Boolean, ac: String?, demo: Boolean, crop: Boolean, tv: String?, tvTested: Boolean,
+        fan: String?, fanTested: Boolean, drill: Boolean?, alerts: Boolean,
+    ): List<Item> = listOf(
+        if (mic) Item("Microphone", State.DONE, "on")
+        else Item("Microphone", State.MISSING, "off: presses still work, but nothing is heard"),
+        when {
+            ac != null -> Item("AC", State.DONE, ac)
+            demo -> Item("AC", State.DONE, "the virtual AC (demo mode)")
+            else -> Item("AC", State.MISSING, "not paired: the dock will ask for pairing")
+        },
+        if (crop) Item("Display check", State.DONE, "set up") else Item("Display check", State.OFF, "off: the AC is checked by its beep"),
+        device("TV", tv, tvTested, "no TV"),
+        device("Fan", fan, fanTested, "no fan"),
+        when (drill) {
+            true -> Item("Power-cut check", State.DONE, "passed: power-cut recovery is on")
+            false -> Item("Power-cut check", State.MISSING, "failed: power-cut recovery stays off")
+            null -> Item("Power-cut check", State.OFF, "not done: power-cut recovery stays off")
+        },
+        if (alerts) Item("Alerts", State.DONE, "on") else Item("Alerts", State.OFF, "off: a talking remote only"),
+    )
+
+    private fun device(label: String, id: String?, tested: Boolean, none: String) = when {
+        id == null -> Item(label, State.OFF, none)
+        tested -> Item(label, State.DONE, "${SetupCopy.name(id)}, tested")
+        else -> Item(label, State.MISSING, "${SetupCopy.name(id)}, not tested yet")
+    }
+}
+
 /** One line of the consent screen: what the child reads, and the Hinglish line to read out to the parent. */
 data class ConsentLine(val english: String, val hinglish: String)
 
@@ -118,7 +157,7 @@ object SetupCopy {
         ),
         ConsentLine(
             "AC, TV and fan control works offline; only alerts need data. This build runs the AC, and an LG or Samsung TV and an " +
-                "Atomberg fan once they are picked in the debug screen; the set-top box comes later.",
+                "Atomberg fan once they are picked and tested in setup; the set-top box comes later.",
             "AC, TV aur pankha bina internet chalte hain; sirf khabar bhejne mein data lagta hai.",
         ),
         ConsentLine(
@@ -134,6 +173,18 @@ object SetupCopy {
             "power cut (only if the power-cut check passed). The yes is always a press, never a word. " +
             "Each time is counted on the dock's receipt. Sound is used on this phone only; nothing is saved or sent. " +
             "Without it, Pakka can still ask and send by button presses, but can't hear requests or check by beep."
+
+    /** Wizard step 8 (A16). */
+    const val DEVICES_TV = "TV: pick its brand (LG and Samsung so far), then press Test. Pakka sends volume up once; " +
+        "say whether the TV's volume went up."
+    const val DEVICES_STB = "Set-top box and favourite channels: a later build (its remote codes come next)."
+    const val DEVICES_FAN = "Fan: Atomberg fans so far. Press Test: Pakka sends speed 2; say whether the fan changed speed."
+    const val DEVICES_RETRY = "Check that the back of the phone points at it, then test again, or choose none."
+
+    private val NAMES = mapOf("LG_TV" to "LG", "SAMSUNG_TV" to "Samsung", "ATOMBERG_FAN" to "Atomberg")
+
+    /** A device's name for the child: "LG", not "LG_TV". */
+    fun name(id: String): String = NAMES[id] ?: id
 
     /** A10 Step 3 (FR-PWR-6): the power-cut check. */
     const val DRILL_HOW =

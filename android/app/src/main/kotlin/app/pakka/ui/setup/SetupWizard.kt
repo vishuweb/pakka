@@ -6,8 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -30,17 +30,22 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pakka.alerts.HomeLabel
+import app.pakka.core.ir.fan.FanEncoders
+import app.pakka.core.ir.tv.TvEncoders
+import app.pakka.dock.TestDevice
 import app.pakka.setup.Profile
+import app.pakka.setup.SetupChecklist
 import app.pakka.setup.SetupCopy
 import app.pakka.setup.SetupFlow
 import app.pakka.setup.SetupStep
 import app.pakka.ui.theme.SetupColors
 
 /**
- * A16 (Round 2): the first-run setup for the child. The short consent screen (what Pakka does and doesn't, with the
- * Hinglish lines to read out to the parent), the microphone disclosure right before the system prompt (FR-PRIV-5),
- * who Pakka is for (or the demo profile), then the placement note and the setup screens built so far: pairing (A13),
- * the display crop with its own camera disclosure (A11) and alerts (A15). The full wizard and teach-back are final-only.
+ * A16: the first-run setup for the child. The short consent screen (what Pakka does and doesn't, with the Hinglish
+ * lines to read out to the parent), the microphone disclosure right before the system prompt (FR-PRIV-5), who Pakka is
+ * for (or the demo profile), the placement note and the AC's setup screens: pairing (A13), the display crop with its own
+ * camera disclosure (A11), alerts (A15) and the power-cut check (A10). Then the TV and fan with a test each (UI-UX §4.3
+ * step 8) and the finish list (step 12). Step 4 (keep running) and the teach-back are final-only.
  */
 @Composable
 fun SetupWizard(
@@ -55,6 +60,9 @@ fun SetupWizard(
     onCrop: () -> Unit,
     onAlerts: () -> Unit,
     onDrill: () -> Unit,
+    devices: DeviceSetup,
+    onDevices: DeviceSetupActions,
+    checklist: () -> List<SetupChecklist.Item>,
     onFinish: () -> Unit,
 ) {
     // The step lives in the activity, so the wizard resumes where it was after pairing, crop or alerts.
@@ -76,6 +84,8 @@ fun SetupWizard(
             SetupStep.MIC -> "Microphone"
             SetupStep.PROFILE -> "Who is Pakka for?"
             SetupStep.NEXT_STEPS -> "Set up the AC"
+            SetupStep.DEVICES -> "TV and fan"
+            SetupStep.FINISH -> "Check and finish"
         },
         onBack = if (step == SetupStep.ABOUT) null else back,
     ) {
@@ -117,7 +127,6 @@ fun SetupWizard(
                     onProfile(Profile.DEMO)
                     next()
                 }
-                Text("TV, set-top box and fan setup come in a later build.", 14, color = SetupColors.inkSoft)
             }
             SetupStep.NEXT_STEPS -> {
                 Text(SetupCopy.PLACEMENT, 17)
@@ -128,7 +137,95 @@ fun SetupWizard(
                     Button("Power-cut check", onDrill)
                 }
                 Text("Each can be done now or later from the dock (long press). Without pairing, the dock asks for it.", 14, color = SetupColors.inkSoft)
+                Primary("Continue", next)
+            }
+            SetupStep.DEVICES -> {
+                DevicePicker("TV", SetupCopy.DEVICES_TV, TvEncoders.all.map { it.id }, devices.tv, devices.tvTested, TestDevice.TV, onDevices) {
+                    onDevices.pickTv(it)
+                }
+                Text(SetupCopy.DEVICES_STB, 15, color = SetupColors.inkSoft)
+                DevicePicker("fan", SetupCopy.DEVICES_FAN, FanEncoders.all.map { it.id }, devices.fan, devices.fanTested, TestDevice.FAN, onDevices) {
+                    onDevices.pickFan(it)
+                }
+                if (devices.fan != null && devices.fanTested) {
+                    Text("Does your fan beep when it gets a command from its remote?", 16)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Chip("Yes, it beeps", devices.fanBeeps == true) { onDevices.fanBeeps(true) }
+                        Chip("No beep", devices.fanBeeps == false) { onDevices.fanBeeps(false) }
+                    }
+                }
+                Primary("Continue", next)
+            }
+            SetupStep.FINISH -> {
+                Text("What is set up now. Anything here can be done later from the dock (long press).", 15, color = SetupColors.inkSoft)
+                checklist().forEach { item ->
+                    Column(Modifier.border(1.dp, SetupColors.outline, RoundedCornerShape(6.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "${item.label}: " + when (item.state) {
+                                SetupChecklist.State.DONE -> "done"
+                                SetupChecklist.State.OFF -> "off"
+                                SetupChecklist.State.MISSING -> "to do"
+                            },
+                            17, FontWeight.SemiBold,
+                            color = if (item.state == SetupChecklist.State.DONE) SetupColors.pass else SetupColors.ink,
+                        )
+                        Text(item.note, 15, color = SetupColors.inkSoft)
+                    }
+                }
                 Primary("Finish: go to the dock", onFinish)
+            }
+        }
+    }
+}
+
+/** Wizard step 8's saved choices (A16). Device ids are the encoder ids ("LG_TV"); null is none. */
+data class DeviceSetup(
+    val tv: String? = null,
+    val tvTested: Boolean = false,
+    val fan: String? = null,
+    val fanTested: Boolean = false,
+    val fanBeeps: Boolean? = null,
+)
+
+interface DeviceSetupActions {
+    fun pickTv(id: String?)
+    fun pickFan(id: String?)
+
+    /** Sends the device's test key (TV volume up, fan speed 2). */
+    fun test(device: TestDevice)
+
+    /** The child's answer: did the device react? */
+    fun tested(device: TestDevice, ok: Boolean)
+    fun fanBeeps(beeps: Boolean)
+}
+
+/** One device: none or a brand, then Test and "did it react?". A failed test leaves it to test again or choose none. */
+@Composable
+private fun DevicePicker(
+    noun: String, copy: String, ids: List<String>, picked: String?, tested: Boolean, device: TestDevice,
+    actions: DeviceSetupActions, onPick: (String?) -> Unit,
+) {
+    var asking by remember(picked) { mutableStateOf(false) }
+    var failed by remember(picked) { mutableStateOf(false) }
+    Column(Modifier.border(1.dp, SetupColors.outline, RoundedCornerShape(6.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(copy, 16)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("No $noun", picked == null) { onPick(null) }
+            ids.forEach { id -> Chip(SetupCopy.name(id), picked == id) { onPick(id) } }
+        }
+        if (picked == null) return@Column
+        when {
+            tested -> Text("Tested: the $noun reacted.", 16, FontWeight.SemiBold, color = SetupColors.pass)
+            asking -> {
+                Text(if (device == TestDevice.TV) "Did the TV's volume go up?" else "Did the fan change speed?", 16)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button("Yes") { asking = false; actions.tested(device, true) }
+                    Button("No") { asking = false; failed = true; actions.tested(device, false) }
+                }
+            }
+            else -> {
+                if (failed) Text(SetupCopy.DEVICES_RETRY, 15, color = SetupColors.inkSoft)
+                Button("Test the $noun") { asking = true; actions.test(device) }
             }
         }
     }
@@ -204,5 +301,15 @@ private fun Chip(label: String, on: Boolean, onClick: () -> Unit) =
 @Preview(widthDp = 380, heightDp = 800)
 @Composable
 private fun SetupWizardPreview() {
-    SetupWizard(SetupStep.ABOUT, {}, false, 0, null, {}, {}, {}, {}, {}, {}, {})
+    SetupWizard(
+        SetupStep.DEVICES, {}, false, 0, null, {}, {}, {}, {}, {}, {}, DeviceSetup(tv = "LG_TV", fan = "ATOMBERG_FAN", fanTested = true),
+        object : DeviceSetupActions {
+            override fun pickTv(id: String?) = Unit
+            override fun pickFan(id: String?) = Unit
+            override fun test(device: TestDevice) = Unit
+            override fun tested(device: TestDevice, ok: Boolean) = Unit
+            override fun fanBeeps(beeps: Boolean) = Unit
+        },
+        { emptyList() }, {},
+    )
 }

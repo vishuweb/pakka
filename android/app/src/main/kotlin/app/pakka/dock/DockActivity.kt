@@ -63,6 +63,8 @@ import app.pakka.ui.dock.StatesGallery
 import app.pakka.ui.setup.AlertsView
 import app.pakka.ui.setup.ConsentScreen
 import app.pakka.ui.setup.CropScreen
+import app.pakka.ui.setup.DeviceSetup
+import app.pakka.ui.setup.DeviceSetupActions
 import app.pakka.ui.setup.DrillScreen
 import app.pakka.ui.setup.MicDisclosure
 import app.pakka.ui.setup.PairingScreen
@@ -175,6 +177,7 @@ class DockActivity : ComponentActivity() {
             var testSetOn by remember { mutableStateOf(container.testSet?.on() == true) }
             var start by remember { mutableStateOf(SetupFlow.start(container.setup.done(), micGranted.value)) }
             var setupStep by rememberSaveable { mutableStateOf(SetupStep.ABOUT) }
+            var devices by remember { mutableStateOf(deviceSetup()) }
             var alertsView by remember { mutableStateOf<AlertsView?>(null) }
             var irInfo by remember { mutableStateOf(irInfo()) }
             var galleryOpen by remember { mutableStateOf(gallery) }
@@ -277,8 +280,8 @@ class DockActivity : ComponentActivity() {
                     families = FORCEABLE,
                     tvs = TvEncoders.all.map { it.id },
                     fans = FanEncoders.all.map { it.id },
-                    onTv = { container.devices.setTv(it); refresh() },
-                    onFan = { container.devices.setFan(it); refresh() },
+                    onTv = { container.devices.setTv(it); devices = deviceSetup(); refresh() },
+                    onFan = { container.devices.setFan(it); devices = deviceSetup(); refresh() },
                     onRefresh = refresh,
                     onClose = { overlay = false },
                 )
@@ -291,6 +294,19 @@ class DockActivity : ComponentActivity() {
                     onCrop = { cropOpen = true },
                     onAlerts = { alertsView = alertsView(); alertsOpen = true },
                     onDrill = { drillOpen = true },
+                    devices = devices,
+                    onDevices = object : DeviceSetupActions {
+                        val store = container.devices
+                        override fun pickTv(id: String?) { store.setTv(id); devices = deviceSetup() }
+                        override fun pickFan(id: String?) { store.setFan(id); devices = deviceSetup() }
+                        override fun test(device: TestDevice) = container.runner.submit(ActionRequest.DeviceTest(device))
+                        override fun tested(device: TestDevice, ok: Boolean) {
+                            if (device == TestDevice.TV) store.setTvTested(ok) else store.setFanTested(ok)
+                            devices = deviceSetup()
+                        }
+                        override fun fanBeeps(beeps: Boolean) { store.setFanBeeps(beeps); devices = deviceSetup() }
+                    },
+                    checklist = { container.setupChecklist(micGranted.value) },
                     onFinish = { container.setup.finish(System.currentTimeMillis()); start = SetupFlow.Start.DOCK; refresh() },
                 )
                 start == SetupFlow.Start.MIC_ONLY -> MicDisclosure(
@@ -322,6 +338,10 @@ class DockActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun deviceSetup() = container.devices.let {
+        DeviceSetup(it.tv(), it.tvTested(), it.fan(), it.fanTested(), it.fanBeeps())
     }
 
     private fun debugInfo() = DebugInfo(

@@ -13,7 +13,7 @@ object TraceJson {
         w.str("beep_kind", t.beepKind?.name); w.str("display", t.display); w.num("display_margin", t.displayMargin)
         w.num("retries", t.retries); w.num("thermal", t.thermalHeadroom)
         w.bool("simulated", t.simulated); w.bool("forced_family", t.forcedFamily)
-        w.str("pairing", t.pairing)
+        w.str("pairing", t.pairing); w.bool("rate_limited", t.rateLimited)
         return w.done()
     }
 

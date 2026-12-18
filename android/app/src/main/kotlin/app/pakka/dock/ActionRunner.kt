@@ -17,6 +17,7 @@ import app.pakka.core.ir.IrPattern
 import app.pakka.core.ir.IrPort
 import app.pakka.core.ir.TxTiming
 import app.pakka.core.ir.fan.FanEncoder
+import app.pakka.core.ir.tv.TvKey
 import app.pakka.core.model.AcState
 import app.pakka.core.model.CommandIntent
 import app.pakka.core.model.DisplayRead
@@ -223,6 +224,7 @@ class ActionRunner(
                 is ActionRequest.ForceFamily -> force(r, t)
                 is ActionRequest.CheckPlacement -> checkPlacement(r, t)
                 is ActionRequest.Restore -> restore(r, t)
+                is ActionRequest.DeviceTest -> deviceTest(r, t)
                 is ActionRequest.Chup -> {
                     // V18: the parent turned the phone over themself, so it is said by night too.
                     t.path = if (r.on) "chup_on" else "chup_off"
@@ -513,6 +515,28 @@ class ActionRunner(
                 }
             }
         }
+    }
+
+    /**
+     * Wizard step 8: one safe key, so the child can see the TV or fan react, and says whether it did. Like pairing it
+     * is the child's setup, so there is no read-back; it still takes a rate-limit slot.
+     */
+    private suspend fun deviceTest(r: ActionRequest.DeviceTest, t: TraceLine) {
+        t.path = "device_test"
+        val h = home()
+        val acquire = { rate.tryAcquire(clock()).also { if (!it) t.rateLimited = true } }
+        val sent = when (r.device) {
+            TestDevice.TV -> h.tv?.let { tv ->
+                show(DockPhase.SENDING, DockUiState.Sending(DeviceGlyph.TV, null))
+                acquire() && sendFrame(tv.key(TvKey.VOL_UP), t)
+            }
+            TestDevice.FAN -> h.fan?.let { fan ->
+                show(DockPhase.SENDING, DockUiState.Sending(DeviceGlyph.FAN, null))
+                FanController(acquire) { sendFrame(it, t) }.speed(fan, TEST_FAN_LEVEL).also { if (it) fanLevel = TEST_FAN_LEVEL }
+            }
+        }
+        if (sent == true) t.verify = OutcomeLevel.SENT
+        toIdle()
     }
 
     /** One TV or fan frame, its timing on the trace; false when it didn't go out. */
@@ -915,7 +939,7 @@ class ActionRunner(
             readback = readback, confirm = confirm, irMs = irMs, verify = verify, totalMs = nowMs - tapTs,
             txStartMs = txStartMs, txEndMs = txEndMs, beepDelayMs = beepDelayMs, beepKind = beepKind,
             display = display, displayMargin = displayMargin, retries = retries, thermalHeadroom = thermal, simulated = simulated,
-            forcedFamily = forced, pairing = pairing,
+            forcedFamily = forced, pairing = pairing, rateLimited = rateLimited,
         )
     }
 
@@ -924,5 +948,6 @@ class ActionRunner(
         const val DISPLAY_AFTER_NS = 500_000_000L   // FR-VER-2: 0.5–3 s after the transmit
         const val COPY_GAP_MS = 100L
         const val ALERT_WAIT_MS = 5_000L
+        const val TEST_FAN_LEVEL = 2
     }
 }

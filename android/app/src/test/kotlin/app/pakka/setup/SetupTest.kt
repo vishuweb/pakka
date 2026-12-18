@@ -27,7 +27,10 @@ class SetupTest {
         assertEquals(SetupStep.MIC, f.next())
         assertEquals(SetupStep.PROFILE, f.next(), "the mic step moves on whether access was given or not")
         assertEquals(SetupStep.NEXT_STEPS, f.next())
-        assertEquals(SetupStep.NEXT_STEPS, f.next(), "the last step stays")
+        assertEquals(SetupStep.DEVICES, f.next())
+        assertEquals(SetupStep.FINISH, f.next())
+        assertEquals(SetupStep.DEVICES, f.back())
+        assertEquals(SetupStep.NEXT_STEPS, f.back())
         assertEquals(SetupStep.PROFILE, f.back())
         assertEquals(SetupStep.MIC, f.back())
         assertEquals(SetupStep.ABOUT, f.back())
@@ -70,6 +73,7 @@ class SetupTest {
         assertTrue("AC, TV and fan control works offline; only alerts need data" in all)
         assertFalse("TV and fan control come later" in all, "A14 built them")
         assertTrue("face down" in all && "Phone ulta kar dein to chup" in all, "C6, chup (A17)")
+        assertFalse("debug screen" in all, "the TV and fan are picked in setup (wizard step 8)")
         assertTrue("only \"AC not responding\"" in all, "the alert says exactly what goes")
         assertTrue("6 am" in all)
         for (banned in listOf("first", "zero-touch", "most ACs", "always valid", "DPDP", "proves", "all offline", "obeyed", "record", "safe")) {
@@ -78,5 +82,53 @@ class SetupTest {
         for (window in listOf("button", "yes", "beep", "pairing", "power cut", "TV")) assertTrue(window in SetupCopy.MIC, "the mic text names the $window window")
         assertTrue(SetupCopy.ABOUT.any { "about 6 minutes" in it.english && "power-cut check" in it.english }, "C5: the restore window, and only after the check")
         assertTrue("stays off" in SetupCopy.DRILL.getValue(app.pakka.core.power.DrillCheck.Result.FAILED))
+    }
+
+    @Test
+    fun afterTheAcComeTheTvAndFanThenTheFinishList() {
+        val f = SetupFlow({ true }, SetupStep.NEXT_STEPS)
+        assertEquals(SetupStep.DEVICES, f.next())
+        assertEquals(SetupStep.FINISH, f.next())
+        assertEquals(SetupStep.FINISH, f.next(), "the last step stays")
+        assertEquals(SetupStep.DEVICES, f.back())
+        assertEquals(SetupStep.NEXT_STEPS, f.back())
+    }
+
+    @Test
+    fun theFinishListSaysWhatIsDoneOffOrMissing() {
+        val all = SetupChecklist.items(
+            mic = true, ac = "LG", demo = false, crop = true, tv = "LG_TV", tvTested = true,
+            fan = "ATOMBERG_FAN", fanTested = true, drill = true, alerts = true,
+        )
+        assertTrue(all.all { it.state == SetupChecklist.State.DONE }, "$all")
+        assertEquals(listOf("Microphone", "AC", "Display check", "TV", "Fan", "Power-cut check", "Alerts"), all.map { it.label })
+
+        val bare = SetupChecklist.items(
+            mic = false, ac = null, demo = false, crop = false, tv = null, tvTested = false,
+            fan = "ATOMBERG_FAN", fanTested = false, drill = false, alerts = false,
+        ).associate { it.label to it.state }
+        assertEquals(SetupChecklist.State.MISSING, bare["Microphone"])
+        assertEquals(SetupChecklist.State.MISSING, bare["AC"])
+        assertEquals(SetupChecklist.State.OFF, bare["Display check"])
+        assertEquals(SetupChecklist.State.OFF, bare["TV"], "no TV is a choice, not a gap")
+        assertEquals(SetupChecklist.State.MISSING, bare["Fan"], "picked but not tested")
+        assertEquals(SetupChecklist.State.MISSING, bare["Power-cut check"], "failed: recovery stays off")
+        assertEquals(SetupChecklist.State.OFF, bare["Alerts"])
+
+        val demo = SetupChecklist.items(
+            mic = true, ac = null, demo = true, crop = false, tv = null, tvTested = false,
+            fan = null, fanTested = false, drill = null, alerts = false,
+        ).associate { it.label to it.state }
+        assertEquals(SetupChecklist.State.DONE, demo["AC"], "demo mode runs the virtual AC")
+        assertEquals(SetupChecklist.State.OFF, demo["Power-cut check"], "not done: recovery stays off")
+    }
+
+    @Test
+    fun theFinishListCopyHasNoBannedClaims() {
+        val words = SetupChecklist.items(
+            mic = false, ac = null, demo = false, crop = false, tv = "LG_TV", tvTested = false,
+            fan = null, fanTested = false, drill = null, alerts = false,
+        ).joinToString(" ") { it.label + " " + it.note } + " " + SetupCopy.DEVICES_TV + " " + SetupCopy.DEVICES_FAN + " " + SetupCopy.DEVICES_STB
+        for (banned in listOf("first", "zero-touch", "always valid", "all offline", "obeyed")) assertFalse(banned in words.lowercase(), banned)
     }
 }

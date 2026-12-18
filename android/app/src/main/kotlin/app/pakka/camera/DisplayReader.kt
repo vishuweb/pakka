@@ -101,6 +101,9 @@ class DisplayReader(
         stopNow()
     }
 
+    /** A crop is saved (wizard step 12's list). */
+    fun isSetUp(): Boolean = synchronized(stateLock) { cal != null }
+
     fun status(): String {
         val c = cal ?: return "not set up (no camera use)"
         return "set up (showed ${c.shown})" + (note?.let { " · $it" } ?: "") + if (running) " · camera on" else ""
