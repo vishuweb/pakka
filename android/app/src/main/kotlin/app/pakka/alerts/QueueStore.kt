@@ -49,6 +49,6 @@ class QueueStore(private val file: File) {
     }
 
     private companion object {
-        val LINE = Regex("""\{"type":"([A-Z_]+)","key":"([A-Za-z0-9_-]+)","night":(true|false),"due":(-?\d+),"attempt":(\d+)}""")
+        val LINE = Regex("""\{"type":"([A-Z_]+)","key":"([A-Za-z0-9_-]+)","night":(true|false),"due":(-?\d+),"attempt":(\d+)\}""")
     }
 }
