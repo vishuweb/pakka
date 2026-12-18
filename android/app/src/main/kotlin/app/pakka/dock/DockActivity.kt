@@ -38,6 +38,12 @@ import app.pakka.PakkaApp
 import app.pakka.core.input.TapGate
 import app.pakka.core.ir.Encoders
 import app.pakka.demo.VirtualAc
+import app.pakka.eval.IrBench
+import app.pakka.eval.IrBenchScreen
+import app.pakka.eval.IrInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.Locale
 import app.pakka.pairing.BeepCalibration
 import app.pakka.ui.setup.PairingScreen
 import app.pakka.input.KeyRouter
@@ -109,6 +115,8 @@ class DockActivity : ComponentActivity() {
         setContent {
             var overlay by remember { mutableStateOf(false) }
             var pairingOpen by remember { mutableStateOf(false) }
+            var benchOpen by remember { mutableStateOf(false) }
+            var irInfo by remember { mutableStateOf(irInfo()) }
             var galleryOpen by remember { mutableStateOf(gallery) }
             var traces by remember { mutableStateOf(emptyList<String>()) }
             var info by remember { mutableStateOf(debugInfo()) }
@@ -122,6 +130,17 @@ class DockActivity : ComponentActivity() {
                         )
                     }
                 }
+                benchOpen -> IrBenchScreen(
+                    irInfo,
+                    run = { f, n ->
+                        val r = withContext(Dispatchers.IO) { IrBench(container.irHal).run(f.label, f.pattern, n) }
+                        container.traceFile.write(r.traceLine(System.currentTimeMillis()))
+                        r
+                    },
+                    onKeepLag = { container.keepIrLag(it); irInfo = irInfo() },
+                    onCap = { container.setIrCap(it); irInfo = irInfo() },
+                    onClose = { benchOpen = false; refresh() },
+                )
                 pairingOpen -> {
                     val progress by container.pairing.progress.collectAsState()
                     PairingScreen(
@@ -139,6 +158,7 @@ class DockActivity : ComponentActivity() {
                     onGallery = { galleryOpen = true },
                     onExport = ::exportTrace,
                     onPair = { pairingOpen = true },
+                    onBench = { irInfo = irInfo(); benchOpen = true },
                     onForce = { container.forceFamily(it); window.decorView.postDelayed({ refresh() }, 300) },
                     families = FORCEABLE,
                     onRefresh = refresh,
@@ -170,6 +190,20 @@ class DockActivity : ComponentActivity() {
         acFamily = container.pairedStore.load()?.let { p ->
             "${p.id} (" + (if (p.forced) "forced" else "paired, ${p.copies} cop${if (p.copies == 1) "y" else "ies"}") + ")"
         } ?: if (demo()) "${VirtualAc.DEFAULT_FAMILY} (virtual AC default)" else null,
+        ir = if (demo()) null else {
+            "longest frame ${container.irCapUs / 1000} ms" + (if (container.irCapInferredAtStart) " (inferred)" else "") +
+                " · lag " + (container.irReturnLagNs?.let { String.format(Locale.ROOT, "%.1f ms", it / 1e6) } ?: "not measured")
+        },
+    )
+
+    /** The bench's view of the emitter and the port's settings; the longest frame shown is the one saved for next start. */
+    private fun irInfo() = IrInfo(
+        hasEmitter = container.hasIrEmitter,
+        carriers = if (container.hasIrEmitter) container.irHal.carrierRanges() else emptyList(),
+        kernel = container.kernel,
+        capUs = container.nextIrCapUs,
+        capInferred = container.irCapInferred,
+        returnLagNs = container.irReturnLagNs,
     )
 
     private fun demo() = container.demoMode

@@ -98,7 +98,7 @@ fun PairingScreen(
         }
         when {
             !started -> {
-                if (!canSend) Text("This phone can't send to an AC yet: the IR port comes with task A4. Use demo mode.", 15, color = c.fault)
+                if (!canSend) Text("This phone has no IR emitter, so it can pair only the virtual AC in demo mode.", 15, color = c.fault)
                 if (demo) Text("Demo: the virtual AC hides a random family, and pairing has to find it.", 15, color = c.inkSoft)
                 Text("AC brand", 16, FontWeight.Medium)
                 Chips(BRANDS.map { it.first }, BRANDS.indexOfFirst { it.second == brand }) { brand = BRANDS[it].second }

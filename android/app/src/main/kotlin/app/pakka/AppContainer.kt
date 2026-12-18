@@ -1,9 +1,9 @@
 package app.pakka
 
 import android.content.Context
-import android.hardware.ConsumerIrManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.content.edit
 import app.pakka.audio.AndroidRecorder
 import app.pakka.audio.AudioHub
 import app.pakka.audio.MicBeepSource
@@ -12,9 +12,7 @@ import app.pakka.core.alerts.AlertQueue
 import app.pakka.core.alerts.Consent
 import app.pakka.core.audio.dsp.BeepTemplate
 import app.pakka.core.ir.Encoders
-import app.pakka.core.ir.IrPattern
 import app.pakka.core.ir.IrPort
-import app.pakka.core.ir.TxTiming
 import app.pakka.core.night.NightPolicy
 import app.pakka.core.nlu.IntentGrammar
 import app.pakka.core.nlu.Phrases
@@ -27,6 +25,10 @@ import app.pakka.dock.ActionRunner
 import app.pakka.dock.BeepSource
 import app.pakka.dock.Home
 import app.pakka.dock.ActionRequest
+import app.pakka.ir.AndroidIrPort
+import app.pakka.ir.ConsumerIrHal
+import app.pakka.ir.IrCap
+import app.pakka.ir.IrHal
 import app.pakka.pairing.PairedAcStore
 import app.pakka.pairing.PairingDriver
 import app.pakka.pairing.PrefsPairedAcStore
@@ -55,18 +57,52 @@ import java.time.ZoneId
 import java.util.UUID
 
 /**
- * Hand-written dependency container. Until the IR port (A4) and the alert consent (A16) exist, only demo mode can
- * send; on an IR phone without demo mode a plan has no paired AC and the dock says what it can do (V23). The paired
+ * Hand-written dependency container. On an IR phone outside demo mode frames go to the emitter through
+ * [AndroidIrPort] (A4); until an AC is paired, a plan has no AC and the dock says what it can do (V23). The paired
  * AC (A13: its family, learned beeps and copies) is kept in prefs; in demo mode the virtual AC answers that family.
+ * Alert consent is talking-remote-only until A16.
  */
 class AppContainer(val context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val prefs = context.getSharedPreferences("pakka", Context.MODE_PRIVATE)
 
-    val hasIrEmitter: Boolean by lazy {
-        context.getSystemService(ConsumerIrManager::class.java)?.hasIrEmitter() == true
+    val irHal: IrHal by lazy { ConsumerIrHal(context) }
+
+    val hasIrEmitter: Boolean by lazy { irHal.hasEmitter() }
+
+    /** The kernel version, for the inferred longest frame (TEST_PLAN D3). */
+    val kernel: String = System.getProperty("os.version").orEmpty()
+
+    /** The longest frame the port sends, and whether it was inferred: set by hand on the bench, else from the kernel. Read at start. */
+    private val capAtStart: Pair<Long, Boolean> by lazy {
+        val set = prefs.getLong(KEY_IR_CAP, 0)
+        if (set > 0) set to false else IrCap.inferUs(kernel) to true
     }
+
+    val irCapUs: Long get() = capAtStart.first
+
+    val irCapInferredAtStart: Boolean get() = capAtStart.second
+
+    /** As saved now (the bench), for the next start. */
+    val irCapInferred: Boolean get() = prefs.getLong(KEY_IR_CAP, 0) <= 0
+
+    /** The longest frame as saved now, which the port uses from the next start. */
+    val nextIrCapUs: Long get() = prefs.getLong(KEY_IR_CAP, 0).takeIf { it > 0 } ?: IrCap.inferUs(kernel)
+
+    /** The median return lag the bench measured; null until then. */
+    val irReturnLagNs: Long? get() = prefs.getLong(KEY_IR_LAG, -1).takeIf { it >= 0 }
+
+    val androidIrPort: AndroidIrPort by lazy { AndroidIrPort(irHal, irCapUs, irReturnLagNs ?: 0) }
+
+    /** Bench: keep a measured lag; the port uses it at once. */
+    fun keepIrLag(ns: Long) {
+        prefs.edit { putLong(KEY_IR_LAG, ns) }
+        androidIrPort.returnLagNs = ns
+    }
+
+    /** Bench: the longest frame by hand, or null for the inferred one; applies after a restart. */
+    fun setIrCap(us: Long?) = prefs.edit { if (us == null) remove(KEY_IR_CAP) else putLong(KEY_IR_CAP, us) }
 
     /** Demo mode switched on by hand on an IR phone (debug overlay, A9); read at start. */
     var demoSwitchedOn: Boolean
@@ -85,8 +121,8 @@ class AppContainer(val context: Context) {
 
     val demoPort: DemoIrPort by lazy { DemoIrPort(virtualAc) }
 
-    /** Can this phone send to an AC now: demo mode, or (after A4) the IR port. */
-    val canSend: Boolean get() = demoMode
+    /** Can this phone send to an AC now: to the virtual AC in demo mode, or through its IR emitter. */
+    val canSend: Boolean get() = demoMode || hasIrEmitter
 
     val zone: ZoneId = ZoneId.systemDefault()
     val night = NightPolicy()
@@ -129,7 +165,7 @@ class AppContainer(val context: Context) {
 
     private val speaker: Speaker by lazy { Speaker(context, ClipRegistry(), night = { runner.nightNow.value }) }
 
-    private val irPort: IrPort by lazy { if (demoMode) demoPort else NoIrPort }
+    private val irPort: IrPort by lazy { if (demoMode) demoPort else androidIrPort }
 
     private val beepSource: BeepSource by lazy { if (demoMode) demoPort else MicBeepSource(hub, appScope) }
 
@@ -139,7 +175,9 @@ class AppContainer(val context: Context) {
      */
     val pairing: PairingDriver by lazy {
         val beeps = if (demoMode) demoPort else MicBeepSource(hub, appScope, maxMs = 20_000, purpose = MicPurpose.PAIRING)
-        PairingDriver(ir = irPort, beeps = beeps, announce = { speaker.say(VoiceLines.earcon()) })
+        // The sweep skips families longer than the port sends (TEST_PLAN D3); today all nine fit in 500 ms.
+        val families = Encoders.sweepable(if (demoMode) Long.MAX_VALUE else irCapUs)
+        PairingDriver(ir = irPort, beeps = beeps, announce = { speaker.say(VoiceLines.earcon()) }, encoders = families)
     }
 
     /** Pairing runs on the runner's queue; in demo mode the virtual AC first hides a random family to find. */
@@ -186,13 +224,9 @@ class AppContainer(val context: Context) {
         )
     }
 
-    /** Until A4: an IR phone outside demo mode can't send yet. */
-    private object NoIrPort : IrPort {
-        override fun carrierRanges(): List<IntRange> = emptyList()
-        override fun transmit(p: IrPattern): TxTiming = TxTiming(0, 0, ok = false, error = "no IR port yet")
-    }
-
     private companion object {
         const val KEY_DEMO = "demo_on"
+        const val KEY_IR_LAG = "ir_return_lag_ns"
+        const val KEY_IR_CAP = "ir_cap_us"
     }
 }

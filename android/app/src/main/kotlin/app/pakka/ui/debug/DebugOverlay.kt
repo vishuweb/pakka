@@ -38,6 +38,7 @@ data class DebugInfo(
     val hasIrEmitter: Boolean,
     val offTime: String?,
     val acFamily: String? = null,   // "LG (paired, 1 copy)", "GREE (forced)"; null: none
+    val ir: String? = null,         // "longest frame 500 ms (inferred) · lag 3.2 ms"; null in demo mode
 )
 
 /**
@@ -52,6 +53,7 @@ fun DebugOverlay(
     onGallery: () -> Unit,
     onExport: () -> Unit,
     onPair: () -> Unit,
+    onBench: () -> Unit,
     onForce: (String?) -> Unit,
     families: List<String>,
     onRefresh: () -> Unit,
@@ -80,9 +82,11 @@ fun DebugOverlay(
                 if (info.demoSwitchedOn != info.demoActive) Text("(after a restart)", 12)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button("States gallery", onGallery)
             Button("Export trace", onExport)
+            if (info.hasIrEmitter) Button("IR bench", onBench)
+            info.ir?.let { Text("IR: $it", 12, color = c.inkSoft) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("AC: ${info.acFamily ?: "not paired"}", 14)
@@ -139,6 +143,6 @@ private fun DebugOverlayPreview() {
             "{\"tap_ts\":1797582600000,\"path\":\"grammar\",\"readback\":\"ac n26 haan_ho_to_button\",\"ir_ms\":51,\"verify\":\"ACKNOWLEDGED\",\"total_ms\":9200,\"beep_delay_ms\":[300],\"retries\":0,\"simulated\":true}",
         ),
         info = DebugInfo(0.31f, demoActive = true, demoSwitchedOn = false, hasIrEmitter = false, offTime = "04:00", acFamily = "VOLTAS (paired, 1 copy)"),
-        onDemo = {}, onGallery = {}, onExport = {}, onPair = {}, onForce = {}, families = listOf("LG", "VOLTAS", "GREE"), onRefresh = {}, onClose = {},
+        onDemo = {}, onGallery = {}, onExport = {}, onPair = {}, onBench = {}, onForce = {}, families = listOf("LG", "VOLTAS", "GREE"), onRefresh = {}, onClose = {},
     )
 }
