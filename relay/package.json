@@ -1,0 +1,29 @@
+{
+  "name": "pakka-relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Alert relay for the Pakka dock: fixed Hindi fault messages to the child on Telegram or ntfy, and a status page of open faults.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "hall": "node --disable-warning=ExperimentalWarning src/node.ts",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "hono": "4.13.27"
+  },
+  "optionalDependencies": {
+    "@hono/node-server": "1.19.20",
+    "better-sqlite3": "13.2.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

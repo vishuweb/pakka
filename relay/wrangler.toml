@@ -1,0 +1,12 @@
+name = "pakka-relay"
+main = "src/worker.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+NTFY = "https://ntfy.sh"
+
+# Create with `npx wrangler d1 create pakka-relay` and paste the id it prints.
+[[d1_databases]]
+binding = "DB"
+database_name = "pakka-relay"
+database_id = "paste-the-d1-id-here"
