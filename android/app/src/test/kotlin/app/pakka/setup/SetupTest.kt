@@ -103,14 +103,18 @@ class SetupTest {
         val all = SetupChecklist.items(
             mic = true, ac = "LG", demo = false, crop = true, tv = "LG_TV", tvTested = true,
             fan = "ATOMBERG_FAN", fanTested = true, drill = true, alerts = true,
+            stb = "TATA_PLAY", stbTested = true, favourites = 3,
         )
         assertTrue(all.all { it.state == SetupChecklist.State.DONE }, "$all")
-        assertEquals(listOf("Microphone", "AC", "Display check", "TV", "Fan", "Power-cut check", "Alerts"), all.map { it.label })
+        assertEquals(listOf("Microphone", "AC", "Display check", "TV", "Set-top box", "Fan", "Power-cut check", "Alerts"), all.map { it.label })
+        assertEquals("Tata Play, tested, 3 favourite channels", all.first { it.label == "Set-top box" }.note)
 
         val bare = SetupChecklist.items(
             mic = false, ac = null, demo = false, crop = false, tv = null, tvTested = false,
             fan = "ATOMBERG_FAN", fanTested = false, drill = false, alerts = false,
+            stb = null, stbTested = false, favourites = 0,
         ).associate { it.label to it.state }
+        assertEquals(SetupChecklist.State.OFF, bare["Set-top box"])
         assertEquals(SetupChecklist.State.MISSING, bare["Microphone"])
         assertEquals(SetupChecklist.State.MISSING, bare["AC"])
         assertEquals(SetupChecklist.State.OFF, bare["Display check"])
@@ -122,6 +126,7 @@ class SetupTest {
         val demo = SetupChecklist.items(
             mic = true, ac = null, demo = true, crop = false, tv = null, tvTested = false,
             fan = null, fanTested = false, drill = null, alerts = false,
+            stb = null, stbTested = false, favourites = 0,
         ).associate { it.label to it.state }
         assertEquals(SetupChecklist.State.DONE, demo["AC"], "demo mode runs the virtual AC")
         assertEquals(SetupChecklist.State.OFF, demo["Power-cut check"], "not done: recovery stays off")
@@ -132,7 +137,8 @@ class SetupTest {
         val words = SetupChecklist.items(
             mic = false, ac = null, demo = false, crop = false, tv = "LG_TV", tvTested = false,
             fan = null, fanTested = false, drill = null, alerts = false,
-        ).joinToString(" ") { it.label + " " + it.note } + " " + SetupCopy.DEVICES_TV + " " + SetupCopy.DEVICES_FAN + " " + SetupCopy.DEVICES_STB
+            stb = "TATA_PLAY", stbTested = true, favourites = 0,
+        ).joinToString(" ") { it.label + " " + it.note } + " " + SetupCopy.DEVICES_TV + " " + SetupCopy.DEVICES_FAN + " " + SetupCopy.DEVICES_STB + " " + SetupCopy.DEVICES_FAVOURITES
         for (banned in listOf("first", "zero-touch", "always valid", "all offline", "obeyed")) assertFalse(banned in words.lowercase(), banned)
     }
 
@@ -141,5 +147,16 @@ class SetupTest {
         val ids = TvEncoders.all.map { it.id } + StbEncoders.all.map { it.id } + FanEncoders.all.map { it.id }
         for (id in ids) assertNotEquals(id, SetupCopy.name(id), id)
         assertEquals("Sony", SetupCopy.name("SONY_TV"))
+    }
+
+    @Test
+    fun aFavouriteChannelIsOneToFourDigits() {
+        assertEquals("105", Favourites.clean(" 105 "))
+        assertEquals("1", Favourites.clean("1"))
+        assertEquals("1001", Favourites.clean("1001"))
+        assertEquals(null, Favourites.clean(""))
+        assertEquals(null, Favourites.clean("10012"), "five digits is not a channel")
+        assertEquals(null, Favourites.clean("1o5"))
+        assertEquals(5, Favourites.SLOTS)
     }
 }

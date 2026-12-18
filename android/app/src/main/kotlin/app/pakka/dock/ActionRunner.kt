@@ -446,14 +446,15 @@ class ActionRunner(
     }
 
     private suspend fun tvStep(s: Step, h: Home, c: TvController): TvOutcome {
+        // A favourite goes through the set-top box alone: it needs no TV picked.
+        if (s is Step.TvFav) {
+            val stb = h.stb ?: return TvOutcome.NotSent
+            return c.favourite(stb, h.favourites[s.slot] ?: return TvOutcome.NotSent)
+        }
         val tv = h.tv ?: return TvOutcome.NotSent
         return when (s) {
             is Step.TvPower -> c.power(tv, s.on)
             is Step.TvVolume -> c.volume(tv, s.up, s.steps)
-            is Step.TvFav -> {
-                val stb = h.stb ?: return TvOutcome.NotSent
-                c.favourite(stb, h.favourites[s.slot] ?: return TvOutcome.NotSent)
-            }
             else -> c.rescue(tv)
         }
     }
@@ -529,6 +530,10 @@ class ActionRunner(
             TestDevice.TV -> h.tv?.let { tv ->
                 show(DockPhase.SENDING, DockUiState.Sending(DeviceGlyph.TV, null))
                 acquire() && sendFrame(tv.key(TvKey.VOL_UP), t)
+            }
+            TestDevice.STB -> h.stb?.let { box ->
+                show(DockPhase.SENDING, DockUiState.Sending(DeviceGlyph.TV, null))
+                acquire() && sendFrame(box.key(TvKey.VOL_UP), t)
             }
             TestDevice.FAN -> h.fan?.let { fan ->
                 show(DockPhase.SENDING, DockUiState.Sending(DeviceGlyph.FAN, null))

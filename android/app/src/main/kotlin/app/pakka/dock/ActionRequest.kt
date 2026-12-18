@@ -35,7 +35,7 @@ sealed interface ActionRequest {
      * One step of power-cut recovery (A10 Step 2, C12), on the same queue so it never interleaves with a command.
      * [micMs]: how long the restore window had the mic open, carried by the step after it closed (FR-PRIV-2).
      */
-    /** Wizard step 8: one safe key so the child can see the device react (TV volume up, fan speed 2). */
+    /** Wizard step 8: one safe key so the child can see the device react (TV or box volume up, fan speed 2). */
     data class DeviceTest(val device: TestDevice) : ActionRequest
 
     /** The phone was turned face down ([on]) or back up: chup (FR-PRIV-4), said as V18. */
@@ -98,4 +98,4 @@ data class Home(
     val favourites: Map<Int, String> = emptyMap(),
 )
 
-enum class TestDevice { TV, FAN }
+enum class TestDevice { TV, STB, FAN }

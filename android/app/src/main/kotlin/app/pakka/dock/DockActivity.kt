@@ -298,10 +298,16 @@ class DockActivity : ComponentActivity() {
                     onDevices = object : DeviceSetupActions {
                         val store = container.devices
                         override fun pickTv(id: String?) { store.setTv(id); devices = deviceSetup() }
+                        override fun pickStb(id: String?) { store.setStb(id); devices = deviceSetup() }
                         override fun pickFan(id: String?) { store.setFan(id); devices = deviceSetup() }
+                        override fun favourite(slot: Int, digits: String?) { store.setFavourite(slot, digits); devices = deviceSetup() }
                         override fun test(device: TestDevice) = container.runner.submit(ActionRequest.DeviceTest(device))
                         override fun tested(device: TestDevice, ok: Boolean) {
-                            if (device == TestDevice.TV) store.setTvTested(ok) else store.setFanTested(ok)
+                            when (device) {
+                                TestDevice.TV -> store.setTvTested(ok)
+                                TestDevice.STB -> store.setStbTested(ok)
+                                TestDevice.FAN -> store.setFanTested(ok)
+                            }
                             devices = deviceSetup()
                         }
                         override fun fanBeeps(beeps: Boolean) { store.setFanBeeps(beeps); devices = deviceSetup() }
@@ -341,7 +347,10 @@ class DockActivity : ComponentActivity() {
     }
 
     private fun deviceSetup() = container.devices.let {
-        DeviceSetup(it.tv(), it.tvTested(), it.fan(), it.fanTested(), it.fanBeeps())
+        DeviceSetup(
+            tv = it.tv(), tvTested = it.tvTested(), stb = it.stb(), stbTested = it.stbTested(), favourites = it.favourites(),
+            fan = it.fan(), fanTested = it.fanTested(), fanBeeps = it.fanBeeps(),
+        )
     }
 
     private fun debugInfo() = DebugInfo(

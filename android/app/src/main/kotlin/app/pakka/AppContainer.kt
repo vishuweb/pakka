@@ -28,6 +28,7 @@ import app.pakka.core.audio.dsp.ToneOnsetDetector
 import app.pakka.core.ir.Encoders
 import app.pakka.core.ir.IrPort
 import app.pakka.core.ir.fan.FanEncoders
+import app.pakka.core.ir.tv.StbEncoders
 import app.pakka.core.ir.tv.TvEncoders
 import app.pakka.core.night.NightPolicy
 import app.pakka.core.nlu.IntentGrammar
@@ -267,6 +268,7 @@ class AppContainer(val context: Context) {
         fan = devices.fan(), fanTested = devices.fanTested(),
         drill = powerDrill.passed(),
         alerts = alertSettings.account() != null,
+        stb = devices.stb(), stbTested = devices.stbTested(), favourites = devices.favourites().size,
     )
 
     /** The AC the runner sends to: the paired (or forced) family; in demo mode with none, the virtual AC's default. */
@@ -279,6 +281,8 @@ class AppContainer(val context: Context) {
             forced = p?.forced == true,
             tv = devices.tv()?.let { runCatching { TvEncoders.byId(it) }.getOrNull() },
             fan = devices.fan()?.let { runCatching { FanEncoders.byId(it) }.getOrNull() },
+            stb = devices.stb()?.let { runCatching { StbEncoders.byId(it) }.getOrNull() },
+            favourites = devices.favourites(),
         )
     }
 

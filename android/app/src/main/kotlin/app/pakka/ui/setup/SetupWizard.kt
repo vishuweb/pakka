@@ -9,10 +9,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,15 +27,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pakka.alerts.HomeLabel
 import app.pakka.core.ir.fan.FanEncoders
+import app.pakka.core.ir.tv.StbEncoders
 import app.pakka.core.ir.tv.TvEncoders
 import app.pakka.dock.TestDevice
+import app.pakka.setup.Favourites
 import app.pakka.setup.Profile
 import app.pakka.setup.SetupChecklist
 import app.pakka.setup.SetupCopy
@@ -143,7 +151,10 @@ fun SetupWizard(
                 DevicePicker("TV", SetupCopy.DEVICES_TV, TvEncoders.all.map { it.id }, devices.tv, devices.tvTested, TestDevice.TV, onDevices) {
                     onDevices.pickTv(it)
                 }
-                Text(SetupCopy.DEVICES_STB, 15, color = SetupColors.inkSoft)
+                DevicePicker("set-top box", SetupCopy.DEVICES_STB, StbEncoders.all.map { it.id }, devices.stb, devices.stbTested, TestDevice.STB, onDevices) {
+                    onDevices.pickStb(it)
+                }
+                if (devices.stb != null) FavouriteChannels(devices.favourites, onDevices::favourite)
                 DevicePicker("fan", SetupCopy.DEVICES_FAN, FanEncoders.all.map { it.id }, devices.fan, devices.fanTested, TestDevice.FAN, onDevices) {
                     onDevices.pickFan(it)
                 }
@@ -182,6 +193,9 @@ fun SetupWizard(
 data class DeviceSetup(
     val tv: String? = null,
     val tvTested: Boolean = false,
+    val stb: String? = null,
+    val stbTested: Boolean = false,
+    val favourites: Map<Int, String> = emptyMap(),
     val fan: String? = null,
     val fanTested: Boolean = false,
     val fanBeeps: Boolean? = null,
@@ -189,9 +203,13 @@ data class DeviceSetup(
 
 interface DeviceSetupActions {
     fun pickTv(id: String?)
+    fun pickStb(id: String?)
     fun pickFan(id: String?)
 
-    /** Sends the device's test key (TV volume up, fan speed 2). */
+    /** A favourite channel's digits, or null to clear the slot. */
+    fun favourite(slot: Int, digits: String?)
+
+    /** Sends the device's test key (TV or box volume up, fan speed 2). */
     fun test(device: TestDevice)
 
     /** The child's answer: did the device react? */
@@ -217,7 +235,14 @@ private fun DevicePicker(
         when {
             tested -> Text("Tested: the $noun reacted.", 16, FontWeight.SemiBold, color = SetupColors.pass)
             asking -> {
-                Text(if (device == TestDevice.TV) "Did the TV's volume go up?" else "Did the fan change speed?", 16)
+                Text(
+                    when (device) {
+                        TestDevice.TV -> "Did the TV's volume go up?"
+                        TestDevice.STB -> "Did the volume bar on the TV go up?"
+                        TestDevice.FAN -> "Did the fan change speed?"
+                    },
+                    16,
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button("Yes") { asking = false; actions.tested(device, true) }
                     Button("No") { asking = false; failed = true; actions.tested(device, false) }
@@ -226,6 +251,32 @@ private fun DevicePicker(
             else -> {
                 if (failed) Text(SetupCopy.DEVICES_RETRY, 15, color = SetupColors.inkSoft)
                 Button("Test the $noun") { asking = true; actions.test(device) }
+            }
+        }
+    }
+}
+
+/** Five channel-number boxes, digits only; each is saved as typed (an empty box clears its slot). */
+@Composable
+private fun FavouriteChannels(saved: Map<Int, String>, onChange: (Int, String?) -> Unit) {
+    Column(Modifier.border(1.dp, SetupColors.outline, RoundedCornerShape(6.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(SetupCopy.DEVICES_FAVOURITES, 16)
+        for (slot in 1..Favourites.SLOTS) {
+            var text by remember(slot) { mutableStateOf(saved[slot] ?: "") }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("$slot", 17, FontWeight.SemiBold)
+                BasicTextField(
+                    value = text,
+                    onValueChange = { v ->
+                        text = v.filter { it in '0'..'9' }.take(4)
+                        onChange(slot, Favourites.clean(text))
+                    },
+                    modifier = Modifier.widthIn(min = 120.dp).heightIn(min = 48.dp).border(1.dp, SetupColors.ink, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 12.dp, vertical = 12.dp).semantics { contentDescription = "Favourite channel $slot, channel number" },
+                    textStyle = TextStyle(color = SetupColors.ink, fontSize = 17.sp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                )
             }
         }
     }
@@ -305,7 +356,9 @@ private fun SetupWizardPreview() {
         SetupStep.DEVICES, {}, false, 0, null, {}, {}, {}, {}, {}, {}, DeviceSetup(tv = "LG_TV", fan = "ATOMBERG_FAN", fanTested = true),
         object : DeviceSetupActions {
             override fun pickTv(id: String?) = Unit
+            override fun pickStb(id: String?) = Unit
             override fun pickFan(id: String?) = Unit
+            override fun favourite(slot: Int, digits: String?) = Unit
             override fun test(device: TestDevice) = Unit
             override fun tested(device: TestDevice, ok: Boolean) = Unit
             override fun fanBeeps(beeps: Boolean) = Unit

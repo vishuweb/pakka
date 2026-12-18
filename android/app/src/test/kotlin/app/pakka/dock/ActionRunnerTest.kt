@@ -227,6 +227,27 @@ class ActionRunnerTest {
     }
 
     @Test
+    fun theBoxTestSendsItsVolumeUp() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), home = Home(ac = lg, stb = LgTv))
+        r.runner.submit(ActionRequest.DeviceTest(TestDevice.STB))
+        r.done(1)
+        assertEquals(listOf(LgTv.key(TvKey.VOL_UP)), r.port.sent)
+    }
+
+    @Test
+    fun aFavouriteChannelSendsItsDigitsThroughTheBox() = runTest {
+        val r = Rig(
+            this, LocalTime.of(20, 0), listener = FakeListener(ListenResult.Heard("दूसरा चैनल लगाओ", ByteArray(0))),
+            home = Home(ac = lg, stb = LgTv, favourites = mapOf(2 to "105")),
+        )
+        r.yesAfterReadBackStarts(this, 1_000)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(listOf(TvKey.DIGIT_1, TvKey.DIGIT_0, TvKey.DIGIT_5).map { LgTv.key(it) }, r.port.sent, "${r.voice.said} ${r.trace}")
+        assertTrue(r.voice.said.last().containsAll(VoiceLines.channelSent(2)), "${r.voice.said.last()}")
+    }
+
+    @Test
     fun repeatedDeviceTestsStayInsideTheRateLimit() = runTest {
         val r = Rig(this, LocalTime.of(15, 0), home = withTvAndFan)
         repeat(8) { r.runner.submit(ActionRequest.DeviceTest(TestDevice.TV)) }

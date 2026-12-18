@@ -92,6 +92,7 @@ object SetupChecklist {
     fun items(
         mic: Boolean, ac: String?, demo: Boolean, crop: Boolean, tv: String?, tvTested: Boolean,
         fan: String?, fanTested: Boolean, drill: Boolean?, alerts: Boolean,
+        stb: String?, stbTested: Boolean, favourites: Int,
     ): List<Item> = listOf(
         if (mic) Item("Microphone", State.DONE, "on")
         else Item("Microphone", State.MISSING, "off: presses still work, but nothing is heard"),
@@ -102,6 +103,9 @@ object SetupChecklist {
         },
         if (crop) Item("Display check", State.DONE, "set up") else Item("Display check", State.OFF, "off: the AC is checked by its beep"),
         device("TV", tv, tvTested, "no TV"),
+        device("Set-top box", stb, stbTested, "no set-top box").let { i ->
+            if (i.state == State.DONE) i.copy(note = i.note + ", $favourites favourite channel" + if (favourites == 1) "" else "s") else i
+        },
         device("Fan", fan, fanTested, "no fan"),
         when (drill) {
             true -> Item("Power-cut check", State.DONE, "passed: power-cut recovery is on")
@@ -116,6 +120,14 @@ object SetupChecklist {
         tested -> Item(label, State.DONE, "${SetupCopy.name(id)}, tested")
         else -> Item(label, State.MISSING, "${SetupCopy.name(id)}, not tested yet")
     }
+}
+
+/** Favourite channels (FR-TV-1, wizard step 8): the parent says "pehla channel" for slot 1. */
+object Favourites {
+    const val SLOTS = 5
+
+    /** A channel number as the child typed it: 1 to 4 digits, or null. */
+    fun clean(input: String): String? = input.trim().takeIf { it.length in 1..4 && it.all { c -> c in '0'..'9' } }
 }
 
 /** One line of the consent screen: what the child reads, and the Hinglish line to read out to the parent. */
@@ -156,8 +168,8 @@ object SetupCopy {
             "Agar AC nahi chala aur aap haan kahein, to {naam} ko sirf itna jayega: \"AC jawab nahi de raha\". Raat ki khabar subah 6 baje jaati hai.",
         ),
         ConsentLine(
-            "AC, TV and fan control works offline; only alerts need data. This build runs the AC, and an LG, Samsung or Sony TV and an " +
-                "Atomberg fan once they are picked and tested in setup; the set-top box comes later.",
+            "AC, TV and fan control works offline; only alerts need data. This build runs the AC, and an LG, Samsung or Sony TV, " +
+                "a Tata Play set-top box and an Atomberg fan once they are picked and tested in setup.",
             "AC, TV aur pankha bina internet chalte hain; sirf khabar bhejne mein data lagta hai.",
         ),
         ConsentLine(
@@ -177,7 +189,10 @@ object SetupCopy {
     /** Wizard step 8 (A16). */
     const val DEVICES_TV = "TV: pick its brand (LG, Samsung and Sony so far), then press Test. Pakka sends volume up once; " +
         "say whether the TV's volume went up."
-    const val DEVICES_STB = "Set-top box and favourite channels: a later build (its remote codes come next)."
+    const val DEVICES_STB = "Set-top box: Tata Play so far. Press Test: Pakka sends the box's volume up once; say whether " +
+        "the volume bar on the TV went up."
+    const val DEVICES_FAVOURITES = "Favourite channels: type up to 5 channel numbers. The parent says \"pehla channel\" " +
+        "for box 1, \"doosra channel\" for box 2, and so on."
     const val DEVICES_FAN = "Fan: Atomberg fans so far. Press Test: Pakka sends speed 2; say whether the fan changed speed."
     const val DEVICES_RETRY = "Check that the back of the phone points at it, then test again, or choose none."
 
