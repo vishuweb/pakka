@@ -27,6 +27,19 @@ android {
             // The debug key until the release task (A19), so the release APK installs before the real key exists.
             signingConfig = signingConfigs.getByName("debug")
         }
+        // A18: the eval build, the release build plus the consented test-set capture (src/eval). It installs next to
+        // the release app; the release and debug builds have no capture code at all (src/release, src/debug).
+        create("eval") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".eval"
+            versionNameSuffix = "-eval"
+            matchingFallbacks += listOf("release")
+        }
+    }
+    // The test-set writer is compiled into the eval APK and into the unit tests, never into the debug or release APK.
+    sourceSets {
+        getByName("eval").kotlin.srcDir("src/testset/kotlin")
+        getByName("test").kotlin.srcDir("src/testset/kotlin")
     }
 
     // android.util.Log and friends return defaults in JVM unit tests instead of throwing.

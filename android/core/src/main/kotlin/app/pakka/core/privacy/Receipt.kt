@@ -7,7 +7,12 @@ package app.pakka.core.privacy
 class Receipt {
     private var micMsTotal = 0L
 
+    /** Camera frames read in memory and released. */
     var frames = 0
+        private set
+
+    /** Camera frames kept for the eval build's consented test set (A18); never in the release build. */
+    var framesSaved = 0
         private set
 
     var networkSends = 0
@@ -21,8 +26,13 @@ class Receipt {
     }
 
     /** One camera frame read in memory and released. */
-    fun frame() {
-        frames++
+    fun frame() = frames(1)
+
+    /** [read] camera frames, of which [saved] were kept for the test set and the rest released. */
+    fun frames(read: Int, saved: Int = 0) {
+        require(read >= 0 && saved in 0..read) { "frames $read, saved $saved" }
+        frames += read - saved
+        framesSaved += saved
     }
 
     /** [network] true: something left the phone (an alert). False: a local send such as IR, which the receipt doesn't count. */
@@ -31,7 +41,7 @@ class Receipt {
     }
 
     fun line(): String {
-        val f = if (frames == 1) "1 frame deleted" else "$frames frames deleted"
+        val f = (if (frames == 1) "1 frame deleted" else "$frames frames deleted") + if (framesSaved > 0) ", $framesSaved saved" else ""
         val s = when (networkSends) {
             0 -> "nothing sent"
             1 -> "1 alert sent"

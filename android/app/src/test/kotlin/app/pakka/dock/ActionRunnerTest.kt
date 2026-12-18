@@ -108,10 +108,16 @@ class ActionRunnerTest {
     private class FakeDisplay(var value: DisplayRead?) : DisplaySource {
         var port: FakeIrPort? = null
         var preparedBeforeSend: Boolean? = null
+        var use = FrameUse.NONE
+        var finishes = 0
         override fun prepare() {
             if (preparedBeforeSend == null) preparedBeforeSend = port?.sent?.isEmpty() ?: true
         }
         override suspend fun read(notBeforeNs: Long): DisplayRead? = value
+        override fun finish(): FrameUse {
+            finishes++
+            return use.also { use = FrameUse.NONE }
+        }
     }
 
     private class FakeOffTimer : OffTimer {
@@ -649,5 +655,29 @@ class ActionRunnerTest {
         val ends = Regex("\"tx_end_ms\":\\[(\\d+),(\\d+)]").find(r.trace.single())!!.groupValues
         assertTrue(starts[2].toLong() - ends[1].toLong() >= 100, r.trace.single())
         assertTrue("\"verify\":\"ACKNOWLEDGED\"" in r.trace.single(), r.trace.single())
+    }
+
+    @Test
+    fun theReceiptCountsTheCameraFramesAndTheCameraStopsWithTheAction() = runTest {
+        val d = FakeDisplay(DisplayRead.Value(26, 0.8f)).apply { use = FrameUse(30, saved = 2) }
+        val r = Rig(this, LocalTime.of(21, 30), display = d)
+        r.yesAfterReadBackStarts(this, 3_000)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertTrue(DockUiState.Verified(26) in r.states)
+        val receipt = assertNotNull(r.runner.receipt.value)
+        assertEquals(28, receipt.frames)
+        assertTrue("28 frames deleted, 2 saved" in receipt.label, receipt.label)
+        assertTrue(d.finishes >= 1)
+    }
+
+    @Test
+    fun theCameraStopsEvenWhenNothingIsSent() = runTest {
+        val d = FakeDisplay(DisplayRead.Value(26, 0.8f))
+        val r = Rig(this, LocalTime.of(21, 30), display = d)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(emptyList(), r.port.sent)
+        assertEquals(1, d.finishes)
     }
 }

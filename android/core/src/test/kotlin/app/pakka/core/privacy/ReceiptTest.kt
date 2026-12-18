@@ -2,6 +2,7 @@ package app.pakka.core.privacy
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class ReceiptTest {
     @Test fun `the receipt counts mic seconds and frames and says nothing sent`() {
@@ -26,5 +27,16 @@ class ReceiptTest {
         assertEquals("mic 1 s · 0 frames deleted · nothing sent", r.line())
         assertEquals(1, r.micSeconds); assertEquals(0, r.frames); assertEquals(0, r.networkSends)
         assertEquals("mic 0 s · 0 frames deleted · nothing sent", Receipt().line())
+    }
+
+    @Test fun `camera frames are added per action, and frames kept for the test set are not called deleted`() {
+        val r = Receipt()
+        r.micMs(4_000); r.frames(30)
+        assertEquals("mic 4 s · 30 frames deleted · nothing sent", r.line())
+        r.frames(10, saved = 4)
+        assertEquals("mic 4 s · 36 frames deleted, 4 saved · nothing sent", r.line())
+        assertEquals(36, r.frames); assertEquals(4, r.framesSaved)
+        assertFailsWith<IllegalArgumentException> { r.frames(2, saved = 3) }
+        assertFailsWith<IllegalArgumentException> { r.frames(-1) }
     }
 }

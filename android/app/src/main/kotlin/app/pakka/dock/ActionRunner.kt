@@ -208,6 +208,7 @@ class ActionRunner(
             t.error = e.javaClass.simpleName
             toIdle()
         }
+        countFrames()   // the camera stops with the action, whatever the result
         t.forced = runCatching { home().forced }.getOrDefault(false)
         trace.write(TraceJson.encode(t.build(clock(), simulated)))
     }
@@ -602,7 +603,12 @@ class ActionRunner(
         _phase.value = p
     }
 
+    private fun countFrames() {
+        display?.finish()?.let { currentReceipt.frames(it.read, it.saved) }
+    }
+
     private fun showResult(s: DockUiState) {
+        countFrames()
         _receipt.value = ReceiptView.of(currentReceipt)
         show(DockPhase.RESULT, s)
         hold = scope.launch {

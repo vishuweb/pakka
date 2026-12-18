@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -31,10 +32,16 @@ class MicBeepSourceTest {
         }
     }
 
-    private fun TestScope.source(audio: DoubleArray): Pair<MicBeepSource, AudioHub> {
+    private class FakeCapture(var on: Boolean = true) : AudioCapture {
+        val clips = mutableListOf<AudioClip>()
+        override fun on() = on
+        override suspend fun save(clip: AudioClip) { clips += clip }
+    }
+
+    private fun TestScope.source(audio: DoubleArray, capture: AudioCapture? = null): Pair<MicBeepSource, AudioHub> {
         val io = StandardTestDispatcher(testScheduler)
         val hub = AudioHub(backgroundScope, io, { SynthRecorder(this, audio) }, receipt = { Receipt() }, now = { testScheduler.currentTime })
-        return MicBeepSource(hub, backgroundScope) to hub
+        return MicBeepSource(hub, backgroundScope, capture = capture) to hub
     }
 
     private fun room(ms: Int) = Synth.noise(ms, -60.0)
@@ -126,5 +133,34 @@ class MicBeepSourceTest {
         val (src, hub) = source(room(6_000))
         assertEquals(emptyList(), src.beeps(0, 1_200))
         assertEquals(0, hub.openWindows)
+    }
+
+    @Test
+    fun aConsentedCaptureGetsTheWindowsSoundAndItsBeeps() = runTest {
+        val audio = room(6_000)
+        Synth.put(audio, Synth.sine(2_700.0, 120, -20.0), MicBeepSource.LEAD_MS.toInt() + 50 + 300)
+        val cap = FakeCapture()
+        val (src, _) = source(audio, cap)
+        src.arm()
+        val endNs = (testScheduler.currentTime + 50) * 1_000_000L
+        delay(50)
+        val heard = src.beeps(afterNs = endNs, windowMs = 1_200)
+        val clip = cap.clips.single()
+        assertEquals(heard, clip.beeps)
+        assertEquals(endNs, clip.afterNs)
+        assertEquals(1_200, clip.windowMs)
+        assertEquals(Synth.SR, clip.sampleRate)
+        assertEquals(0L, clip.startNs, "starts at the mic's first frame")
+        assertTrue(clip.pcm.size >= (MicBeepSource.LEAD_MS + 50 + 1_200) * Synth.SR / 1_000, "covers the lead and the window: ${clip.pcm.size}")
+        assertContentEquals(Synth.toShorts(audio).copyOfRange(0, clip.pcm.size), clip.pcm, "the mic's own samples")
+    }
+
+    @Test
+    fun withoutConsentNoSoundIsKept() = runTest {
+        val cap = FakeCapture(on = false)
+        val (src, _) = source(room(3_000), cap)
+        src.arm()
+        src.beeps(afterNs = testScheduler.currentTime * 1_000_000L, windowMs = 500)
+        assertEquals(emptyList(), cap.clips)
     }
 }

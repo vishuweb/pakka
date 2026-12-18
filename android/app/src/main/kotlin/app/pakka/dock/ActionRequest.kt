@@ -36,6 +36,16 @@ interface DisplaySource {
     fun prepare() {}
 
     suspend fun read(notBeforeNs: Long): DisplayRead?
+
+    /** The action is over: stop the camera now and say how many frames it read (and kept, eval build only). */
+    fun finish(): FrameUse = FrameUse.NONE
+}
+
+/** Camera frames one action read, and how many of them the eval build kept for the test set (FR-PRIV-1's receipt). */
+data class FrameUse(val read: Int, val saved: Int = 0) {
+    companion object {
+        val NONE = FrameUse(0)
+    }
 }
 
 /** Gemma on the phone (A12). Null result: no model, or it gave nothing usable. */

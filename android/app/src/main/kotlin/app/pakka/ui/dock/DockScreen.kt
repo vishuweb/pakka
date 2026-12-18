@@ -48,7 +48,7 @@ fun DockScreen(
     onTalkAreaLongPress: (() -> Unit)? = null,
     zone: ZoneId = ZoneId.systemDefault(),
     demoAc: AcState? = null,
-    typed: Boolean = false,
+    notice: String? = null,
 ) {
     val view = render(state, night, zone)
     DockTheme(night) {
@@ -78,9 +78,10 @@ fun DockScreen(
                     }
                 }
             }
-            // A12 Step 4b: a command typed in the debug overlay is labelled as typed, never passed off as speech.
-            if (typed) {
-                BasicText("Typed command", Modifier.align(Alignment.TopCenter), style = TextStyle(color = p.receipt, fontSize = 14.sp))
+            // A typed command (A12 Step 4b) is labelled as typed, never passed off as speech; the eval build's
+            // test-set capture (A18 Step 3) is shown while it is on, so everyone in the room can see it.
+            if (notice != null) {
+                BasicText(notice, Modifier.align(Alignment.TopCenter), style = TextStyle(color = p.receipt, fontSize = 14.sp))
             }
         }
     }

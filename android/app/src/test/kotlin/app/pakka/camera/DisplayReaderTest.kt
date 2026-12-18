@@ -5,6 +5,7 @@ import app.pakka.core.vision.digits.DigitGeometry
 import app.pakka.core.vision.digits.Grey
 import app.pakka.core.vision.digits.SegmentReader
 import app.pakka.core.vision.digits.SevenSegRaster
+import app.pakka.dock.FrameUse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -35,6 +36,15 @@ class DisplayReaderTest {
         override fun clear() { saved = null }
     }
 
+    private class FakeCapture(var on: Boolean = true) : DisplayCapture {
+        val shots = mutableListOf<DisplayShot>()
+        override fun on() = on
+        override suspend fun save(shot: DisplayShot): Int {
+            shots += shot
+            return shot.frames.size
+        }
+    }
+
     private val quad = SevenSegRaster.quad()
     private val setup = SevenSegRaster.Scene(quad, seed = 1)
     private val level = floatArrayOf(0f, 0f, 9.81f)
@@ -45,11 +55,11 @@ class DisplayReaderTest {
         CropCalibration(240, 160, 0, quad, r.offRef, r.setupContrast, 2f, 20_000_000L, 200, 0.5f, level.toList(), 25, 0L)
     }
 
-    private inner class Rig(scope: TestScope, stored: CropCalibration? = cal) {
+    private inner class Rig(scope: TestScope, stored: CropCalibration? = cal, capture: DisplayCapture? = null) {
         val feed = FakeFeed()
         val store = MemStore(stored)
         val clock = { scope.testScheduler.currentTime * 1_000_000L }
-        val reader = DisplayReader(store, scope.backgroundScope, clock, idleStopMs = 15_000).also { it.attach(feed) }
+        val reader = DisplayReader(store, scope.backgroundScope, clock, idleStopMs = 15_000, capture = capture).also { it.attach(feed) }
 
         /** Pushes [frame] with [gravity] every 100 ms from now for [ms]. */
         fun frames(scope: CoroutineScope, ms: Long, gravity: FloatArray = level, frame: (Int) -> Grey) = scope.launch {
@@ -146,5 +156,67 @@ class DisplayReaderTest {
         assertNull(r.store.saved)
         assertEquals(2, r.feed.stops)
         assertNotEquals(0, r.reader.status().length)
+    }
+
+    @Test
+    fun finishStopsTheCameraAndCountsTheFramesItRead() = runTest {
+        val r = Rig(this)
+        r.reader.prepare()
+        val f = SevenSegRaster.render("24", setup.copy(seed = 2))
+        r.frames(this, 400) { f }.join()
+        assertEquals(FrameUse(5, 0), r.reader.finish())
+        assertEquals(1, r.feed.stops, "the camera stops when the action ends")
+        assertEquals(FrameUse.NONE, r.reader.finish(), "counted once")
+        assertEquals(1, r.feed.stops)
+    }
+
+    @Test
+    fun aConsentedCaptureGetsTheReadsOwnFramesFromItsWindow() = runTest {
+        val cap = FakeCapture()
+        val r = Rig(this, capture = cap)
+        r.reader.prepare()
+        val old = SevenSegRaster.render("24", setup.copy(seed = 2))
+        val new = SevenSegRaster.render("26", setup.copy(seed = 3))
+        val job = r.frames(this, 3_000) { i -> if (i < 7) old else new }
+        val got = assertIs<DisplayRead.Value>(r.reader.read(1_000_000_000L))
+        assertEquals(26, got.tempC)
+        val shot = cap.shots.single()
+        assertEquals(got, shot.decision)
+        assertEquals(1_000_000_000L, shot.notBeforeNs)
+        assertTrue(shot.frames.isNotEmpty() && shot.frames.all { it.ts >= 1_000_000_000L }, "only the window's frames")
+        for (f in shot.frames) {
+            val p = f.patch
+            assertTrue(quad.all { it.x >= p.x0 && it.x < p.x0 + p.w && it.y >= p.y0 && it.y < p.y0 + p.h }, "the patch holds the box")
+            assertEquals(new.at((p.x0 + 5).toFloat(), (p.y0 + 3).toFloat()), p.pixel(5, 3).toFloat(), "the frame's own pixels")
+        }
+        job.cancel()
+        assertEquals(shot.frames.size, r.reader.finish().saved)
+    }
+
+    @Test
+    fun aCaptureKeepsAtMostSixFramesAndAlwaysTheLast() = runTest {
+        val cap = FakeCapture()
+        val r = Rig(this, capture = cap)
+        r.reader.prepare()
+        val dark = SevenSegRaster.render("26", setup.copy(brightness = 0.05f, seed = 4))
+        r.frames(this, 4_000) { dark }
+        assertEquals(DisplayRead.Dark, r.reader.read(500_000_000L))
+        val shot = cap.shots.single()
+        assertEquals(6, shot.frames.size)
+        assertEquals(shot.frames.map { it.ts }.sorted().distinct(), shot.frames.map { it.ts })
+        assertTrue(shot.frames.last().ts >= 2_900_000_000L, "the newest frame at the deadline: ${shot.frames.last().ts}")
+        assertTrue(shot.frames.first().ts < 1_000_000_000L, "spread over the window: ${shot.frames.first().ts}")
+    }
+
+    @Test
+    fun withoutConsentNothingIsKept() = runTest {
+        val cap = FakeCapture(on = false)
+        val r = Rig(this, capture = cap)
+        r.reader.prepare()
+        val f = SevenSegRaster.render("26", setup.copy(seed = 3))
+        r.frames(this, 2_000) { f }
+        assertEquals(26, assertIs<DisplayRead.Value>(r.reader.read(500_000_000L)).tempC)
+        assertEquals(emptyList(), cap.shots)
+        assertEquals(0, r.reader.finish().saved)
     }
 }

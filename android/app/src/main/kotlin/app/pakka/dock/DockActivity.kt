@@ -150,6 +150,7 @@ class DockActivity : ComponentActivity() {
             var benchOpen by remember { mutableStateOf(false) }
             var alertsOpen by remember { mutableStateOf(false) }
             var cropOpen by remember { mutableStateOf(false) }
+            var testSetOn by remember { mutableStateOf(container.testSet?.on() == true) }
             var alertsView by remember { mutableStateOf<AlertsView?>(null) }
             var irInfo by remember { mutableStateOf(irInfo()) }
             var galleryOpen by remember { mutableStateOf(gallery) }
@@ -221,6 +222,11 @@ class DockActivity : ComponentActivity() {
                     onForce = { container.forceFamily(it); window.decorView.postDelayed({ refresh() }, 300) },
                     onAlerts = { alertsView = alertsView(); alertsOpen = true },
                     onCrop = { cropOpen = true },
+                    onTestSet = { on ->
+                        container.testSet?.let { if (on) it.switchOn() else it.switchOff() }
+                        testSetOn = container.testSet?.on() == true
+                        refresh()
+                    },
                     onTyped = { text ->
                         if (text.isNotBlank()) {
                             container.runner.submit(ActionRequest.Typed(text))
@@ -240,9 +246,13 @@ class DockActivity : ComponentActivity() {
                     val receipt by vm.receipt.collectAsState()
                     val demoAc = if (demo) container.virtualAc.state.collectAsState().value else null
                     val typed by container.runner.typed.collectAsState()
+                    val notice = listOfNotNull(
+                        "Typed command".takeIf { typed },
+                        "Test-set capture on".takeIf { testSetOn },
+                    ).joinToString(" · ").ifEmpty { null }
                     DockScreen(
                         ui, night = night, receipt = receipt, onTalkAreaTap = { router.onTalkArea() },
-                        onTalkAreaLongPress = { refresh(); overlay = true }, demoAc = demoAc, typed = typed,
+                        onTalkAreaLongPress = { refresh(); overlay = true }, demoAc = demoAc, notice = notice,
                     )
                 }
             }
@@ -273,6 +283,7 @@ class DockActivity : ComponentActivity() {
         display = if (demo()) "not used in demo mode (the virtual AC has no display)" else container.displayReader.status() +
             (displayCamera.lastError?.let { " · camera: $it" } ?: "") +
             (displayCamera.frameSize?.let { " · ${it.width}×${it.height}" } ?: ""),
+        testSet = container.testSet?.status(),
         model = container.llm.status.value,
         modelNote = container.modelNote,
     )

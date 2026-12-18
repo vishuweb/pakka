@@ -2,10 +2,16 @@ package app.pakka.camera
 
 import app.pakka.core.model.DisplayRead
 import app.pakka.core.vision.digits.Grey
+import app.pakka.core.vision.digits.GreyPlane
 import app.pakka.core.vision.digits.Pt
 import app.pakka.core.vision.digits.Relocator
 import app.pakka.core.vision.digits.SegmentReader
 import app.pakka.dock.DisplaySource
+import app.pakka.dock.FrameUse
+import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -13,7 +19,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.Locale
 
 /** Camera frames for the reader (A11 Step 1): [DisplayCamera] on the phone, a fake in tests. */
 interface FrameFeed {
@@ -41,8 +46,9 @@ class DisplayReader(
     private val idleStopMs: Long = 15_000,
     private val windowMs: Long = 2_500,
     private val log: (String) -> Unit = {},
+    private val capture: DisplayCapture? = null,
 ) : DisplaySource {
-    private class Frame(val ts: Long, val read: DisplayRead?)
+    private class Frame(val ts: Long, val read: DisplayRead?, val patch: GreyPatch?)
 
     private val lock = Any()        // frames and the camera running
     private val stateLock = Any()   // the crop and the moved flag: looking for a moved display can take a while
@@ -57,6 +63,8 @@ class DisplayReader(
     private var moved = false
     private var lastTryNs = Long.MIN_VALUE
     private var idleJob: Job? = null
+    private var seen = 0    // frames read since the last finish(), under [lock]
+    private var saved = 0   // of them kept for the test set, under [lock]
 
     val calibration: CropCalibration? get() = cal
 
@@ -119,7 +127,10 @@ class DisplayReader(
                 val seen = arrivals.value
                 val reads = synchronized(lock) { frames.filter { it.ts >= notBeforeNs }.mapNotNull { it.read } }
                 val d = FrameRule.decide(reads, final = clock() >= deadline)
-                if (d is FrameRule.Decision.Done) return d.read
+                if (d is FrameRule.Decision.Done) {
+                    keep(notBeforeNs, d.read)
+                    return d.read
+                }
                 val waitMs = ((deadline - clock()) / 1_000_000L).coerceIn(1L, 200L)
                 withTimeoutOrNull(waitMs) { arrivals.first { it > seen } }
             }
@@ -128,13 +139,47 @@ class DisplayReader(
         }
     }
 
+    override fun finish(): FrameUse {
+        idleJob?.cancel()
+        val use = synchronized(lock) { FrameUse(seen, saved).also { seen = 0; saved = 0 } }
+        stopNow()
+        return use
+    }
+
     private fun onFrame(ts: Long, grey: Grey, gravity: FloatArray?) {
-        val read = synchronized(stateLock) { look(ts, grey, gravity) }
+        val keep = capture?.on() == true
+        val (read, patch) = synchronized(stateLock) {
+            val r = look(ts, grey, gravity)
+            r to if (keep) cal?.let { GreyPatch.around(grey, it) } else null
+        }
         synchronized(lock) {
-            frames.addLast(Frame(ts, read))
+            frames.addLast(Frame(ts, read, patch))
             while (frames.size > MAX_FRAMES) frames.removeFirst()
+            seen++
         }
         arrivals.value = arrivals.value + 1
+    }
+
+    /** A18 Step 3 (eval build, with consent): up to [MAX_SHOT_FRAMES] of the read's frames, spread over its window. */
+    private suspend fun keep(notBeforeNs: Long, decision: DisplayRead?) {
+        val cap = capture ?: return
+        val c = cal ?: return
+        val window = synchronized(lock) { frames.filter { it.ts >= notBeforeNs && it.patch != null } }
+        if (window.isEmpty()) return
+        val n = window.size
+        val pick = (0 until minOf(n, MAX_SHOT_FRAMES)).map { i ->
+            if (n <= MAX_SHOT_FRAMES) i else Math.round(i * (n - 1) / (MAX_SHOT_FRAMES - 1).toDouble()).toInt()
+        }.distinct().map { window[it] }
+        val shot = DisplayShot(notBeforeNs, decision, pick.map { ShotFrame(it.ts, it.read, requireNotNull(it.patch)) }, c)
+        val kept = try {
+            cap.save(shot)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("test set: display not saved: ${e.javaClass.simpleName}")
+            0
+        }
+        synchronized(lock) { saved += kept }
     }
 
     /** One frame: null when it can't count (wrong size, or moved and not found yet). Called under [stateLock]. */
@@ -187,7 +232,52 @@ class DisplayReader(
 
     private companion object {
         const val MAX_FRAMES = 64
+        const val MAX_SHOT_FRAMES = 6
         const val RELOCATE_EVERY_NS = 1_000_000_000L
+    }
+}
+
+/** A18 Step 3: the eval build's consented test-set capture of display reads (spec A0). Release and debug have none. */
+interface DisplayCapture {
+    /** True only while capture is switched on with the AC owner's OK. */
+    fun on(): Boolean
+
+    /** Saves one read's frames; returns how many were saved. */
+    suspend fun save(shot: DisplayShot): Int
+}
+
+/** One display read for the test set: the decision and some of the frames it came from. */
+class DisplayShot(val notBeforeNs: Long, val decision: DisplayRead?, val frames: List<ShotFrame>, val cal: CropCalibration)
+
+class ShotFrame(val ts: Long, val read: DisplayRead?, val patch: GreyPatch)
+
+/** The grey pixels around the display box in one frame, copied out of the camera's buffer (row-major, [w] × [h]). */
+class GreyPatch(val x0: Int, val y0: Int, val w: Int, val h: Int, val pixels: ByteArray) {
+    fun pixel(x: Int, y: Int): Int = pixels[y * w + x].toInt() and 0xFF
+
+    companion object {
+        /** The box with a quarter of its size around it, inside the frame; null for a frame of another size. */
+        fun around(grey: Grey, c: CropCalibration): GreyPatch? {
+            if (grey.w != c.frameW || grey.h != c.frameH) return null
+            val minX = c.quad.minOf { it.x }
+            val maxX = c.quad.maxOf { it.x }
+            val minY = c.quad.minOf { it.y }
+            val maxY = c.quad.maxOf { it.y }
+            val m = 0.25f * maxOf(maxX - minX, maxY - minY)
+            val x0 = floor(minX - m).toInt().coerceIn(0, grey.w - 2)
+            val y0 = floor(minY - m).toInt().coerceIn(0, grey.h - 2)
+            val x1 = ceil(maxX + m).toInt().coerceIn(x0, grey.w - 2)
+            val y1 = ceil(maxY + m).toInt().coerceIn(y0, grey.h - 2)
+            val w = x1 - x0 + 1
+            val h = y1 - y0 + 1
+            val px = ByteArray(w * h)
+            if (grey is GreyPlane) {
+                for (y in 0 until h) System.arraycopy(grey.data, (y0 + y) * grey.rowStride + x0, px, y * w, w)
+            } else {
+                for (y in 0 until h) for (x in 0 until w) px[y * w + x] = grey.at((x0 + x).toFloat(), (y0 + y).toFloat()).toInt().toByte()
+            }
+            return GreyPatch(x0, y0, w, h, px)
+        }
     }
 }
 
@@ -198,4 +288,6 @@ class HotGatedDisplay(private val inner: DisplaySource, private val hot: () -> B
     }
 
     override suspend fun read(notBeforeNs: Long): DisplayRead? = if (hot()) null else inner.read(notBeforeNs)
+
+    override fun finish(): FrameUse = inner.finish()
 }

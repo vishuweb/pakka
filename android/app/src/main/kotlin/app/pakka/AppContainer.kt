@@ -61,6 +61,8 @@ import app.pakka.speech.SileroDetector
 import app.pakka.speech.Vad
 import app.pakka.speech.VoskDecoder
 import app.pakka.speech.VoskListener
+import app.pakka.testset.TestSet
+import app.pakka.testset.TestSetBuild
 import app.pakka.trace.FileTraceWriter
 import app.pakka.tts.ClipRegistry
 import app.pakka.tts.Speaker
@@ -192,7 +194,10 @@ class AppContainer(val context: Context) {
 
     private val irPort: IrPort by lazy { if (demoMode) demoPort else androidIrPort }
 
-    private val beepSource: BeepSource by lazy { if (demoMode) demoPort else MicBeepSource(hub, appScope) }
+    private val beepSource: BeepSource by lazy { if (demoMode) demoPort else MicBeepSource(hub, appScope, capture = testSet) }
+
+    /** A18 Step 3: the consented test set; only the eval build has one (null in the release and debug builds). */
+    val testSet: TestSet? by lazy { TestSetBuild.create(context) }
 
     /**
      * A13: each probe is announced with the earcon (no spoken clip for it is recorded yet). Its own mic source: a sweep
@@ -226,7 +231,7 @@ class AppContainer(val context: Context) {
 
     /** The AC display (A11): read only once a crop is set up; the dock activity attaches the camera. */
     val displayReader: DisplayReader by lazy {
-        DisplayReader(PrefsCropStore(context), appScope, System::nanoTime, log = { Log.i("Display", it) })
+        DisplayReader(PrefsCropStore(context), appScope, System::nanoTime, log = { Log.i("Display", it) }, capture = testSet)
     }
 
     val alertSettings: AlertSettings by lazy { AlertSettings(context) }

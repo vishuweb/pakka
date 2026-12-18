@@ -46,6 +46,7 @@ data class DebugInfo(
     val ir: String? = null,         // "longest frame 500 ms (inferred) · lag 3.2 ms"; null in demo mode
     val alerts: String = "off (talking remote only)",
     val display: String = "not set up (no camera use)",
+    val testSet: String? = null,   // null: not the eval build
     val model: String = "not loaded",
     val modelNote: String? = null,
 )
@@ -66,6 +67,7 @@ fun DebugOverlay(
     onForce: (String?) -> Unit,
     onAlerts: () -> Unit,
     onCrop: () -> Unit,
+    onTestSet: (Boolean) -> Unit,
     onTyped: (String) -> Unit,
     onPickModel: () -> Unit,
     revisions: List<String>,
@@ -124,6 +126,21 @@ fun DebugOverlay(
             revisions.forEachIndexed { i, r -> Button("Download $r (Wi-Fi)") { onDownload(i) } }
         }
         info.modelNote?.let { Text(it, 12, color = c.inkSoft) }
+        info.testSet?.let { status ->
+            // A18 Step 3: only the eval build has this row. Switching on is a second step after the consent text.
+            var asking by remember { mutableStateOf(false) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Test set (eval build): $status", 14)
+                if (status.startsWith("on")) Button("Switch off") { onTestSet(false) } else if (!asking) Button("Switch on…") { asking = true }
+            }
+            if (asking && !status.startsWith("on")) {
+                Text(TEST_SET_CONSENT, 13)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button("The AC owner agreed: switch on") { asking = false; onTestSet(true) }
+                    Button("Cancel") { asking = false }
+                }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             var typed by remember { mutableStateOf("") }
             Text("Typed command:", 14)
@@ -159,6 +176,13 @@ fun DebugOverlay(
 
 private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
 
+private const val TEST_SET_CONSENT =
+    "While this is on, every display check saves up to 6 small grey pictures of the AC display and the area around " +
+        "it, and every beep check saves its few seconds of sound, in this phone's folder " +
+        "Android/data/app.pakka.eval/files/testset/. Nothing is uploaded. Switch on only with the AC owner's OK and with " +
+        "no people in the camera's view. The dock shows \"Test-set capture on\" while it is on. Uninstalling the eval app " +
+        "deletes the folder."
+
 @Composable
 private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) =
     BasicText(text, style = TextStyle(color = color, fontSize = size.sp, fontWeight = weight))
@@ -182,6 +206,6 @@ private fun DebugOverlayPreview() {
             "{\"tap_ts\":1797582600000,\"path\":\"grammar\",\"readback\":\"ac n26 haan_ho_to_button\",\"ir_ms\":51,\"verify\":\"ACKNOWLEDGED\",\"total_ms\":9200,\"beep_delay_ms\":[300],\"retries\":0,\"simulated\":true}",
         ),
         info = DebugInfo(0.31f, demoActive = true, demoSwitchedOn = false, hasIrEmitter = false, offTime = "04:00", acFamily = "VOLTAS (paired, 1 copy)"),
-        onDemo = {}, onGallery = {}, onExport = {}, onPair = {}, onBench = {}, onForce = {}, onAlerts = {}, onCrop = {}, onTyped = {}, onPickModel = {}, revisions = listOf("7fa1d78", "ee5aff3"), onDownload = {}, families = listOf("LG", "VOLTAS", "GREE"), onRefresh = {}, onClose = {},
+        onDemo = {}, onGallery = {}, onExport = {}, onPair = {}, onBench = {}, onForce = {}, onAlerts = {}, onCrop = {}, onTestSet = {}, onTyped = {}, onPickModel = {}, revisions = listOf("7fa1d78", "ee5aff3"), onDownload = {}, families = listOf("LG", "VOLTAS", "GREE"), onRefresh = {}, onClose = {},
     )
 }

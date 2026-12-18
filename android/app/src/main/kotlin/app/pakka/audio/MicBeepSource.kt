@@ -1,9 +1,12 @@
 package app.pakka.audio
 
+import app.pakka.core.audio.AudioFrame
 import app.pakka.core.audio.BeepDetector
 import app.pakka.core.audio.BeepEvent
 import app.pakka.core.audio.dsp.ToneOnsetDetector
 import app.pakka.dock.BeepSource
+import java.util.Collections
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -13,7 +16,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.Collections
 
 /**
  * The AC's beeps through the microphone (FR-VER-1). [arm] opens a [purpose] window on the shared mic before the
@@ -28,8 +30,36 @@ class MicBeepSource(
     private val detector: () -> BeepDetector = { ToneOnsetDetector() },
     private val maxMs: Long = 6_000,
     private val purpose: MicPurpose = MicPurpose.VERIFY,
+    private val capture: AudioCapture? = null,
 ) : BeepSource {
-    private class Session(val events: MutableList<BeepEvent>, val heardUpToNs: MutableStateFlow<Long>, val job: Job)
+    /** The window's samples, kept only for the eval build's test set (A18 Step 3). Written by the window's one collector. */
+    private class Pcm {
+        var startNs = Long.MIN_VALUE
+        var rate = 0
+        var size = 0
+        val chunks = ArrayList<ShortArray>()
+
+        fun add(f: AudioFrame) {
+            if (startNs == Long.MIN_VALUE) {
+                startNs = f.t0Ns
+                rate = f.sampleRate
+            }
+            chunks += f.samples.copyOf()
+            size += f.samples.size
+        }
+
+        fun all(): ShortArray {
+            val out = ShortArray(size)
+            var at = 0
+            for (c in chunks) {
+                c.copyInto(out, at)
+                at += c.size
+            }
+            return out
+        }
+    }
+
+    private class Session(val events: MutableList<BeepEvent>, val heardUpToNs: MutableStateFlow<Long>, val job: Job, val pcm: Pcm?)
 
     @Volatile
     private var session: Session? = null
@@ -39,6 +69,7 @@ class MicBeepSource(
         val events = Collections.synchronizedList(ArrayList<BeepEvent>())
         val upTo = MutableStateFlow(Long.MIN_VALUE)
         val open = CompletableDeferred<Unit>()
+        val pcm = if (capture?.on() == true) Pcm() else null
         val job = scope.launch {
             try {
                 hub.window(maxMs, purpose) { frames ->
@@ -46,6 +77,7 @@ class MicBeepSource(
                     open.complete(Unit)
                     try {
                         frames.collect { f ->
+                            pcm?.add(f)
                             events += d.feed(f)
                             upTo.value = f.t0Ns + f.samples.size * 1_000_000_000L / f.sampleRate
                         }
@@ -59,7 +91,7 @@ class MicBeepSource(
                 throw e
             }
         }
-        session = Session(events, upTo, job)
+        session = Session(events, upTo, job, pcm)
         try {
             open.await()
         } catch (e: Exception) {
@@ -76,7 +108,18 @@ class MicBeepSource(
         val endNs = afterNs + windowMs * 1_000_000L
         withTimeoutOrNull(windowMs + TAIL_MS + 1_000) { s.heardUpToNs.first { it >= endNs + TAIL_MS * 1_000_000L } }
         s.job.cancelAndJoin()   // the mic is closed when this returns
-        return synchronized(s.events) { s.events.filter { it.onsetNs in afterNs..endNs } }
+        val heard = synchronized(s.events) { s.events.filter { it.onsetNs in afterNs..endNs } }
+        val p = s.pcm
+        if (p != null && p.size > 0) {
+            try {
+                capture?.save(AudioClip(p.startNs, p.rate, p.all(), afterNs, windowMs, heard))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // the test set is best effort: a failed write never changes the check
+            }
+        }
+        return heard
     }
 
     companion object {
@@ -87,3 +130,15 @@ class MicBeepSource(
         private const val TAIL_MS = 400L
     }
 }
+
+/** A18 Step 3: the eval build's consented test-set capture of verify windows (the sound around each beep check). */
+interface AudioCapture {
+    /** True only while capture is switched on with the AC owner's OK. */
+    fun on(): Boolean
+
+    suspend fun save(clip: AudioClip)
+}
+
+/** One verify window's sound: 16-bit mono [pcm] from [startNs] (the mic's clock), the send's end, the window and the beeps heard. */
+class AudioClip(val startNs: Long, val sampleRate: Int, val pcm: ShortArray, val afterNs: Long, val windowMs: Long, val beeps: List<BeepEvent>)
+
