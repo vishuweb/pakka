@@ -60,6 +60,7 @@ import app.pakka.power.DrillStore
 import app.pakka.power.PowerRestore
 import app.pakka.power.PowerWatcher
 import app.pakka.power.PrefsDrillStore
+import app.pakka.privacy.ChupSensor
 import app.pakka.schedule.AndroidAlarms
 import app.pakka.schedule.OffTimeScheduler
 import app.pakka.schedule.PrefsOffTimeStore
@@ -159,6 +160,14 @@ class AppContainer(val context: Context) {
     /** The TV and fan (A14); picked in the debug overlay until the setup wizard's step 8. */
     val devices: DevicesStore by lazy { PrefsDevicesStore(context) }
 
+    /** A17 (FR-PRIV-4): face down turns the mic and camera off; V18 is said each way. Started by the dock activity. */
+    val chup: ChupSensor by lazy {
+        ChupSensor(context) { on ->
+            if (on) hub.cut()
+            runner.submit(ActionRequest.Chup(on))
+        }
+    }
+
     val virtualAc: VirtualAc by lazy {
         VirtualAc(Encoders.byId(VirtualAc.DEFAULT_FAMILY), appScope, clock = System::nanoTime, play = ToneBeeper::play).also { ac ->
             pairedStore.load()?.let { ac.hide(VirtualAc.Hidden.Protocol(it.id)) }
@@ -175,7 +184,10 @@ class AppContainer(val context: Context) {
     val grammar = IntentGrammar(Phrases.DEFAULT)
 
     val hub: AudioHub by lazy {
-        AudioHub(appScope, Dispatchers.IO, { AndroidRecorder() }, receipt = { runner.currentReceipt }, now = SystemClock::elapsedRealtime)
+        AudioHub(
+            appScope, Dispatchers.IO, { AndroidRecorder() }, receipt = { runner.currentReceipt }, now = SystemClock::elapsedRealtime,
+            muted = { chup.on.value },
+        )
     }
 
     /** The model unpacks on first use (about 2 s the first time); a listen waits for it. */
@@ -475,7 +487,8 @@ class AppContainer(val context: Context) {
             grammar = grammar,
             planner = llm,   // ready only once a pinned model file has loaded (A12)
             beeps = beepSource,
-            display = if (demo) null else HotGatedDisplay(displayReader, thermal::hot),   // the virtual AC has no display to film
+            // The virtual AC has no display to film; a hot phone or chup (face down) leaves the camera off.
+            display = if (demo) null else HotGatedDisplay(displayReader) { thermal.hot() || chup.on.value },
             alerts = alertQueue,
             trace = TraceWriter { traceFile.write(it); Log.i("Trace", it) },
             night = night,
@@ -489,6 +502,7 @@ class AppContainer(val context: Context) {
             paired = pairedStore,
             sendAlert = { alertSender.trySend(it) },
             soundLevel = ::tvSound,
+            chup = { chup.on.value },
         )
     }
 

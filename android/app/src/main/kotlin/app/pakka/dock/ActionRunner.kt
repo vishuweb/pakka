@@ -121,6 +121,8 @@ class ActionRunner(
     private val sendAlert: (suspend (PendingAlert) -> Boolean)? = null,
     /** The room's sound over a mic window in dBFS, for the TV checks (FR-TV-2, -3); null with no mic. */
     private val soundLevel: suspend (Long) -> Double? = { null },
+    /** Chup (FR-PRIV-4): the phone is face down, so the mic and camera are off. */
+    private val chup: () -> Boolean = { false },
 ) {
     private val requests = Channel<ActionRequest>(Channel.UNLIMITED)
 
@@ -221,6 +223,12 @@ class ActionRunner(
                 is ActionRequest.ForceFamily -> force(r, t)
                 is ActionRequest.CheckPlacement -> checkPlacement(r, t)
                 is ActionRequest.Restore -> restore(r, t)
+                is ActionRequest.Chup -> {
+                    // V18: the parent turned the phone over themself, so it is said by night too.
+                    t.path = if (r.on) "chup_on" else "chup_off"
+                    voice.say(VoiceLines.v18(r.on))
+                    toIdle()
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -237,6 +245,7 @@ class ActionRunner(
     // ---- the tap -------------------------------------------------------------------------------------------------
 
     private suspend fun tap(t: TraceLine) {
+        if (chup()) return chupTap(t)
         show(DockPhase.LISTENING, DockUiState.Listening(4))
         voice.say(VoiceLines.earcon())
         val heard = try {
@@ -271,6 +280,19 @@ class ActionRunner(
             question = (v as? Validation.Ok)?.let { offerQuestion(m, it.plan) }
         }
         confirmAndRun(v, question, t)
+    }
+
+    /**
+     * V20, a press in chup: nothing can be heard, so it says the mic is off and asks the press-only offer; after the
+     * yes press it sends, and the result is SENT ("Mic band hai, isliye pakka nahi").
+     */
+    private suspend fun chupTap(t: TraceLine) {
+        t.path = "chup"
+        voice.say(VoiceLines.micOff())
+        val ctx = context()
+        val m = TapOffer.matchFor(ctx.local, eveningFrom)
+        val v = PlanBuilder.fromIntent(m, ctx)
+        confirmAndRun(v, (v as? Validation.Ok)?.let { offerQuestion(m, it.plan) }, t)
     }
 
     /** A12 Step 4b: typed words go to the model only (no mic), then the same validator, read-back and yes. */
@@ -525,13 +547,17 @@ class ActionRunner(
         }
         if (!target.power) {
             if (level == OutcomeLevel.ACKNOWLEDGED) voice.say(VoiceLines.offAcknowledged())
+            if (chup()) voice.say(VoiceLines.chupTail())
             toIdle()
             return
         }
         when (level) {
             OutcomeLevel.VERIFIED -> { showResult(DockUiState.Verified(temp)); voice.say(VoiceLines.v07(temp, hour)) }
             OutcomeLevel.ACKNOWLEDGED -> { showResult(DockUiState.Acknowledged(temp)); voice.say(VoiceLines.v08(temp, hour)) }
-            else -> { showResult(DockUiState.SentUnconfirmed(DeviceGlyph.AC, temp)); voice.say(VoiceLines.sent(temp, hour)) }
+            else -> {
+                showResult(DockUiState.SentUnconfirmed(DeviceGlyph.AC, temp))
+                voice.say(VoiceLines.sent(temp, hour) + if (chup()) VoiceLines.chupTail() else emptyList())
+            }
         }
     }
 
@@ -648,12 +674,17 @@ class ActionRunner(
                 level = OutcomeLevel.FAILED   // the retry was refused: the first send's FAILED stands
                 break
             }
-            beeps.arm()
+            val quiet = chup()
+            if (!quiet) beeps.arm()
             val tx = transmitCopies(frame, home().acCopies, t)
             val ev: Evidence
             if (tx == null || !tx.ok) {
                 ev = Evidence(beep = null, errorBeep = false, display = null, soundChange = null)
                 level = OutcomeLevel.FAILED
+            } else if (quiet) {
+                // Chup: no mic and no camera, so nothing can confirm it. SENT, never a retry or an alert (V20).
+                ev = Evidence(beep = null, errorBeep = false, display = null, soundChange = null)
+                level = OutcomeLevel.SENT
             } else {
                 val heard = beeps.beeps(tx.endNs, verify.toMs.toLong()).filter { verify.contains(tx.endNs, it.onsetNs) }
                 heard.forEach { t.beepDelayMs += ((it.onsetNs - tx.endNs) / 1_000_000).toInt() }

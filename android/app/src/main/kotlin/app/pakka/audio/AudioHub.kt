@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -39,6 +40,8 @@ class AudioHub(
     private val recorderFactory: () -> Recorder,
     private val receipt: () -> Receipt,
     private val now: () -> Long,
+    /** Chup (FR-PRIV-4): while true, a window gets no frames and the mic stays off. */
+    private val muted: () -> Boolean = { false },
 ) {
     private val _frames = MutableSharedFlow<AudioFrame>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
@@ -55,6 +58,7 @@ class AudioHub(
     val openWindows: Int get() = synchronized(lock) { open }
 
     suspend fun <T> window(maxMs: Long, purpose: MicPurpose, block: suspend (Flow<AudioFrame>) -> T): T = coroutineScope {
+        if (muted()) return@coroutineScope block(emptyFlow())
         val handle = acquire()
         val deadline = now() + maxMs
         val timer = launch { delay(maxMs); release(handle) }
@@ -76,7 +80,7 @@ class AudioHub(
 
     /** The count only goes up once the recorder runs; if it can't start, nothing changes and the error is rethrown. */
     private fun acquire(): Handle = synchronized(lock) {
-        if (open == 0) {
+        if (recorder == null) {   // none open, or chup stopped it while windows were open
             val r = recorderFactory()
             try {
                 r.start()
@@ -110,7 +114,26 @@ class AudioHub(
             recorder = null
             ms = now() - openedAt
         }
-        stop?.stop()
+        if (stop == null) return   // chup already stopped it and counted its time
+        stop.stop()
+        receipt().micMs(ms.coerceAtLeast(0))
+    }
+
+    /**
+     * Chup (FR-PRIV-4): stops the mic now. Open windows get no more frames and end at their own time; the time the
+     * mic was on is counted once, here.
+     */
+    fun cut() {
+        val stop: Recorder
+        val ms: Long
+        synchronized(lock) {
+            stop = recorder ?: return
+            reader?.cancel()
+            reader = null
+            recorder = null
+            ms = now() - openedAt
+        }
+        stop.stop()
         receipt().micMs(ms.coerceAtLeast(0))
     }
 }

@@ -82,7 +82,7 @@ class SetupFlow(private val micGranted: () -> Boolean, from: SetupStep = SetupSt
 /** One line of the consent screen: what the child reads, and the Hinglish line to read out to the parent. */
 data class ConsentLine(val english: String, val hinglish: String)
 
-/** The setup copy for this build (UI-UX §5.3, C1–C5 and C7, without what Round 2 hasn't built: chup). */
+/** The setup copy for this build (UI-UX §5.3, C1–C7). */
 object SetupCopy {
     val ABOUT = listOf(
         ConsentLine(
@@ -105,6 +105,11 @@ object SetupCopy {
                 "for up to about 6 minutes, for the AC's own restart beep. If there is none, Pakka sends the last confirmed " +
                 "setting; by day it says so before sending, and a press cancels.",
             "Bijli lautne par, AC ki beep sunne ke liye mic lagbhag 6 minute tak bina button ke chalta hai.",
+        ),
+        ConsentLine(
+            "Turn the phone face down for quiet (\"chup\"): the mic and camera stay off until it is turned back up. A press " +
+                "still works then, but nothing can be checked, so results say \"sent\".",
+            "Phone ulta kar dein to chup: mic aur camera band.",
         ),
         ConsentLine(
             "Alerts are off until the parent agrees. If the AC fails and the parent said yes, the child gets only \"AC not responding\": " +

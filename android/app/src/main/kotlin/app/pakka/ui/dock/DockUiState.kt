@@ -31,5 +31,8 @@ sealed interface DockUiState {
 
     data class Failed(val device: DeviceGlyph) : DockUiState
 
+    /** Face down (FR-PRIV-4): overrides every other state; nothing is drawn. */
+    data object Chup : DockUiState
+
     data class SetupNeeded(val qr: String) : DockUiState
 }

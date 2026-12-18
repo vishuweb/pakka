@@ -35,6 +35,9 @@ sealed interface ActionRequest {
      * One step of power-cut recovery (A10 Step 2, C12), on the same queue so it never interleaves with a command.
      * [micMs]: how long the restore window had the mic open, carried by the step after it closed (FR-PRIV-2).
      */
+    /** The phone was turned face down ([on]) or back up: chup (FR-PRIV-4), said as V18. */
+    data class Chup(val on: Boolean) : ActionRequest
+
     data class Restore(val a: RestoreAction, val micMs: Long = 0) : ActionRequest
 }
 

@@ -1,6 +1,7 @@
 package app.pakka.dock
 
 import app.pakka.core.input.TapAction
+import app.pakka.ui.dock.DockUiState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -16,6 +17,13 @@ class DockViewModelTest {
         route(TapAction.IGNORE)
         assertEquals(listOf<ActionRequest>(ActionRequest.Tap), submitted)
         assertEquals(listOf(TapAction.YES, TapAction.END_SPEECH), taps)
+    }
+
+    @Test
+    fun chupOverridesEveryState() {
+        assertEquals(DockUiState.Chup, withChup(DockUiState.Acknowledged(26), chup = true))
+        assertEquals(DockUiState.Chup, withChup(DockUiState.Listening(4), chup = true))
+        assertEquals(DockUiState.Acknowledged(26), withChup(DockUiState.Acknowledged(26), chup = false))
     }
 
     @Test

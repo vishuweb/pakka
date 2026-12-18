@@ -1,11 +1,16 @@
 package app.pakka.dock
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import app.pakka.core.input.DockPhase
 import app.pakka.core.input.TapAction
 import app.pakka.ui.dock.DockUiState
 import app.pakka.ui.dock.ReceiptView
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 
 /** Where a tap goes (FR-IN-4): START_LISTEN is a new request; YES and END_SPEECH belong to the running action. */
 class TapRoute(
@@ -25,8 +30,17 @@ class TapRoute(
     }
 }
 
-class DockViewModel(private val runner: ActionRunner, onPress: () -> Unit = {}) : ViewModel() {
-    val ui: StateFlow<DockUiState> = runner.ui
+/** Chup overrides every other state (UI-UX §7). */
+fun withChup(s: DockUiState, chup: Boolean): DockUiState = if (chup) DockUiState.Chup else s
+
+class DockViewModel(
+    private val runner: ActionRunner,
+    onPress: () -> Unit = {},
+    chup: StateFlow<Boolean> = MutableStateFlow(false),
+) : ViewModel() {
+    val ui: StateFlow<DockUiState> =
+        combine(runner.ui, chup, ::withChup).stateIn(viewModelScope, SharingStarted.Eagerly, withChup(runner.ui.value, chup.value))
+    val chupOn: StateFlow<Boolean> = chup
     val night: StateFlow<Boolean> = runner.nightNow
     val receipt: StateFlow<ReceiptView?> = runner.receipt
     val phase: DockPhase get() = runner.phase.value

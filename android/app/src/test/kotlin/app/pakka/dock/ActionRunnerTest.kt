@@ -141,6 +141,7 @@ class ActionRunnerTest {
         consented: Set<FaultType> = setOf(FaultType.AC_NOT_RESPONDING),
         home: Home = Home(ac = lg),
         levels: List<Double?> = emptyList(),
+        chup: () -> Boolean = { false },
     ) {
         /** TV sound levels (dBFS) for each mic window, in order; null once they run out (no mic). */
         val levels = ArrayDeque(levels)
@@ -172,6 +173,7 @@ class ActionRunnerTest {
             home = { home }, templates = { VirtualAc.TEMPLATES }, offTimer = offTimer,
             io = StandardTestDispatcher(scope.testScheduler), sendAlert = sendAlert,
             soundLevel = { ms -> windows += ms; delay(ms); this.levels.removeFirstOrNull() },
+            chup = chup,
         )
         val listen = listener
 
@@ -195,6 +197,44 @@ class ActionRunnerTest {
     }
 
     private val four = Clip.Hour(4, DayPart.SUBAH)
+
+    // ---- A17: chup ------------------------------------------------------------------------------------------------
+
+    @Test
+    fun aPressInChupSkipsListeningAsksTheOfferAndCapsTheResultAtSent() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), chup = { true })
+        r.yesAfterReadBackStarts(this, 1_000)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(0, r.listen.listens, "the mic is off: nothing to hear")
+        assertEquals(VoiceLines.micOff(), r.voice.said.first())
+        assertEquals(VoiceLines.v02d(26), r.voice.said[1])
+        assertEquals(1, r.port.sent.size, "SENT: never a retry")
+        assertEquals(0, r.beeps.calls, "no beep window in chup")
+        assertTrue(DockUiState.SentUnconfirmed(DeviceGlyph.AC, 26) in r.states, "${r.states}")
+        assertEquals(VoiceLines.sent(26, null) + VoiceLines.chupTail(), r.voice.said.last())
+        assertTrue("\"path\":\"chup\"" in r.trace[0] && "\"verify\":\"SENT\"" in r.trace[0], r.trace[0])
+    }
+
+    @Test
+    fun aPressInChupWithNoYesSendsNothing() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), chup = { true })
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertTrue(r.port.sent.isEmpty())
+    }
+
+    @Test
+    fun turningThePhoneOverSaysV18EachWay() = runTest {
+        val r = Rig(this, LocalTime.of(23, 30))
+        r.runner.submit(ActionRequest.Chup(true))
+        r.done(1)
+        r.runner.submit(ActionRequest.Chup(false))
+        r.done(2)
+        assertEquals(listOf(VoiceLines.v18(true), VoiceLines.v18(false)), r.voice.said)
+        assertEquals(DockPhase.IDLE, r.runner.phase.value)
+        assertTrue(r.port.sent.isEmpty())
+    }
 
     // ---- A14: TV and fan ------------------------------------------------------------------------------------------
 

@@ -22,6 +22,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,6 +68,7 @@ import app.pakka.ui.setup.MicDisclosure
 import app.pakka.ui.setup.PairingScreen
 import app.pakka.ui.setup.SetupWizard
 import app.pakka.ui.theme.DayDock
+import app.pakka.ui.theme.NightDock
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -88,7 +90,7 @@ class DockActivity : ComponentActivity() {
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    DockViewModel(container.runner, onPress = { container.powerRestore.tap() }) as T
+                    DockViewModel(container.runner, onPress = { container.powerRestore.tap() }, chup = container.chup.on) as T
             },
         )[DockViewModel::class.java]
     }
@@ -157,6 +159,7 @@ class DockActivity : ComponentActivity() {
         // A10: the dock service and the power watcher (started here too, in case the service is refused).
         runCatching { startService(Intent(this, DockService::class.java)) }.onFailure { Log.w(TAG, "dock service not started", it) }
         container.powerWatcher.start()
+        container.chup.start()   // A17: face down turns the mic and camera off (FR-PRIV-4)
         val demo = container.demoMode
         cameraGranted.value = displayCamera.hasPermission()
         container.startModel()
@@ -298,6 +301,13 @@ class DockActivity : ComponentActivity() {
                 else -> {
                     val ui by vm.ui.collectAsState()
                     val night by vm.night.collectAsState()
+                    val chupOn by vm.chupOn.collectAsState()
+                    // FR-NIGHT-4 and A17 Step 2: the dimmest level at night and in chup (face down, nobody reads it).
+                    LaunchedEffect(night, chupOn) {
+                        window.attributes = window.attributes.apply {
+                            screenBrightness = if (night || chupOn) NightDock.brightness else DayDock.brightness
+                        }
+                    }
                     val receipt by vm.receipt.collectAsState()
                     val demoAc = if (demo) container.virtualAc.state.collectAsState().value else null
                     val typed by container.runner.typed.collectAsState()

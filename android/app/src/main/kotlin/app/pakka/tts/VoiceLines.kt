@@ -66,6 +66,10 @@ object VoiceLines {
     fun restoreAnnounce(temp: Int): List<Clip> = listOf(p("bijli_aa_gayi"), p("ac"), Clip.Num(temp), p("pe_chalega"))
     fun v17(temp: Int): List<Clip> = listOf(p("bijli_aa_gayi"), p("paanch_minute_baad_ac"), Clip.Num(temp), p("pe_chalega"))
     fun v18(on: Boolean): List<Clip> = listOf(p(if (on) "chup_on" else "chup_off"))
+
+    /** V20's two halves: before the offer, and after the result. */
+    fun micOff(): List<Clip> = listOf(p("mic_band_hai"))
+    fun chupTail(): List<Clip> = listOf(p("mic_band_isliye"))
     fun v20(temp: Int): List<Clip> = listOf(p("mic_band_hai"), Clip.Num(temp), p("bheja_hai"), p("mic_band_isliye"))
     fun v21(): List<Clip> = listOf(p("ek_pal_rukiye"))
     fun v22(): List<Clip> = listOf(p("setup_baaki"), p("naam"), p("ko_phone_kijiye"))

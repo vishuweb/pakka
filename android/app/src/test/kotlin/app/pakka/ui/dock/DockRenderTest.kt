@@ -83,6 +83,15 @@ class DockRenderTest {
     }
 
     @Test
+    fun chupDrawsNothing() {
+        val v = r(DockUiState.Chup)
+        assertEquals(emptyList(), v.rail)
+        assertEquals(null, v.state)
+        assertEquals(Centre.Empty, v.centre)
+        assertFalse(v.receipt)
+    }
+
+    @Test
     fun aTvHeardByItsSoundShowsTheTvAndNoDigit() {
         val v = r(DockUiState.Acknowledged(null, DeviceGlyph.TV))
         assertEquals(listOf(RailItem(DeviceGlyph.TV)), v.rail)

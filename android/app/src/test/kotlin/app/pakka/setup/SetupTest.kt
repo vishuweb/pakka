@@ -69,6 +69,7 @@ class SetupTest {
         assertTrue("Not an emergency service: call 112" in all)
         assertTrue("AC, TV and fan control works offline; only alerts need data" in all)
         assertFalse("TV and fan control come later" in all, "A14 built them")
+        assertTrue("face down" in all && "Phone ulta kar dein to chup" in all, "C6, chup (A17)")
         assertTrue("only \"AC not responding\"" in all, "the alert says exactly what goes")
         assertTrue("6 am" in all)
         for (banned in listOf("first", "zero-touch", "most ACs", "always valid", "DPDP", "proves", "all offline", "obeyed", "record", "safe")) {

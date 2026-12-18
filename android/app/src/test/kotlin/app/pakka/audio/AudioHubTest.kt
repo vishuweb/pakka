@@ -141,4 +141,55 @@ class AudioHubTest {
         assertTrue(!rec.open)
         assertEquals(1L, receipt.micSeconds)
     }
+
+    private fun TestScope.mutedHub(rec: FakeRecorder, receipt: Receipt, chup: () -> Boolean) =
+        AudioHub(backgroundScope, StandardTestDispatcher(testScheduler), { rec }, { receipt }, { testScheduler.currentTime }, muted = chup)
+
+    @Test
+    fun inChupAWindowGetsNoFramesAndNeverStartsTheMic() = runTest {
+        val rec = FakeRecorder(this)
+        val receipt = Receipt()
+        val hub = mutedHub(rec, receipt) { true }
+        assertEquals(0, hub.window(3_000, MicPurpose.LISTEN) { frames -> frames.toList().size })
+        assertEquals(0, rec.starts)
+        assertEquals(0L, receipt.micSeconds)
+        assertEquals(0, hub.openWindows)
+    }
+
+    @Test
+    fun chupClosesAnOpenMicAtOnceAndCountsItsTimeOnce() = runTest {
+        val rec = FakeRecorder(this)
+        val receipt = Receipt()
+        var chup = false
+        val hub = mutedHub(rec, receipt) { chup }
+        hub.window(5_000, MicPurpose.POWER_RESTORE) { _ ->
+            delay(1_000)
+            chup = true
+            hub.cut()
+            assertTrue(!rec.open, "chup closes the mic now, not at the window's end")
+            delay(1_000)
+        }
+        assertEquals(1, rec.starts)
+        assertEquals(1, rec.stops)
+        assertEquals(1L, receipt.micSeconds)
+    }
+
+    @Test
+    fun afterChupEndsTheNextWindowOpensTheMicAgain() = runTest {
+        val rec = FakeRecorder(this)
+        var chup = false
+        val hub = mutedHub(rec, Receipt()) { chup }
+        hub.window(5_000, MicPurpose.POWER_RESTORE) { _ ->
+            delay(500)
+            chup = true
+            hub.cut()
+            delay(500)
+            chup = false
+            val n = hub.window(1_000, MicPurpose.LISTEN) { inner -> inner.toList().size }
+            assertTrue(n > 0, "the mic opened again for the new window: $n frames")
+        }
+        assertEquals(2, rec.starts)
+        assertEquals(2, rec.stops)
+        assertTrue(!rec.open)
+    }
 }
