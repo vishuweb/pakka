@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain http is on at the platform level only for hall mode (the relay on a laptop, reached by its LAN address).
+     RelayClient, the app's only network code, refuses http to anything but loopback or a private IPv4 address
+     (RelayUrl), so the device token goes over https everywhere else. -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration" />
+</network-security-config>

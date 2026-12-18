@@ -13,6 +13,7 @@ import app.pakka.alerts.HomeLabel
 import app.pakka.alerts.QueueStore
 import app.pakka.alerts.RelayAccount
 import app.pakka.alerts.RelayClient
+import app.pakka.alerts.RelayUrl
 import app.pakka.audio.AndroidRecorder
 import app.pakka.audio.AudioHub
 import app.pakka.audio.MicBeepSource
@@ -329,8 +330,8 @@ class AppContainer(val context: Context) {
 
     /** Alerts screen: registers this home on the relay (the label only). Returns what to show. */
     suspend fun registerHome(label: HomeLabel, url: String, bot: String?): String = withContext(Dispatchers.IO) {
-        // Android refuses plain http by default; the device token goes only over https.
-        if (!url.trim().startsWith("https://")) return@withContext "Use an https:// relay address."
+        // The device token goes over https, or plain http only to the laptop's LAN address in hall mode.
+        if (!RelayUrl.allowed(url)) return@withContext "Use an https:// relay address, or in hall mode http:// with the laptop's Wi-Fi address (like 192.168.1.5)."
         alertSettings.relayUrl = url
         alertSettings.botName = bot
         val reg = relay.register(label) ?: return@withContext "The relay didn't register this home. Check the address and the data connection."

@@ -13,9 +13,9 @@ enum class HomeLabel { MAA, PAPA, NANI, NANA, DADI, DADA, GHAR }
 data class Registration(val homeId: String, val deviceToken: String, val linkCode: String, val childUrl: String)
 
 /**
- * The relay's HTTP API (plan 4 B2–B3), with `HttpURLConnection` and short timeouts. Bodies hold only enums, the
+ * The relay's HTTP API (`relay/`), with `HttpURLConnection` and short timeouts. Bodies hold only enums, the
  * idempotency key and the night flag; nothing else leaves the phone. [baseUrl] is a setting (the hosted relay, or
- * hall mode at the final); [deviceToken] comes from the encrypted account store.
+ * hall mode at the final, see [RelayUrl]); [deviceToken] comes from the encrypted account store.
  */
 class RelayClient(
     private val baseUrl: () -> String?,
@@ -56,6 +56,7 @@ class RelayClient(
     private fun call(method: String, route: String, body: String?, auth: Boolean): Reply {
         val base = baseUrl()?.trim()?.trimEnd('/')
         if (base.isNullOrEmpty()) return Reply.NoAnswer("no relay URL")
+        if (!RelayUrl.allowed(base)) return Reply.NoAnswer("relay address not allowed")
         val token = if (auth) deviceToken() ?: return Reply.NoAnswer("not registered") else null
         var c: HttpURLConnection? = null
         return try {
