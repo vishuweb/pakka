@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -45,6 +48,7 @@ fun DockScreen(
     onTalkAreaLongPress: (() -> Unit)? = null,
     zone: ZoneId = ZoneId.systemDefault(),
     demoAc: AcState? = null,
+    typed: Boolean = false,
 ) {
     val view = render(state, night, zone)
     DockTheme(night) {
@@ -73,6 +77,10 @@ fun DockScreen(
                         DockBody(view, shownReceipt, narrow, DemoLayout.digitMm(digitMm, heightMm, demo = true), p)
                     }
                 }
+            }
+            // A12 Step 4b: a command typed in the debug overlay is labelled as typed, never passed off as speech.
+            if (typed) {
+                BasicText("Typed command", Modifier.align(Alignment.TopCenter), style = TextStyle(color = p.receipt, fontSize = 14.sp))
             }
         }
     }

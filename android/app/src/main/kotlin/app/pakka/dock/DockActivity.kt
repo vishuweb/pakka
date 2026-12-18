@@ -3,8 +3,8 @@ package app.pakka.dock
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
@@ -22,6 +22,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,33 +34,33 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.compose.runtime.collectAsState
 import app.pakka.PakkaApp
+import app.pakka.camera.CropSetup
+import app.pakka.camera.DisplayCamera
+import app.pakka.camera.settings
 import app.pakka.core.input.TapGate
 import app.pakka.core.ir.Encoders
 import app.pakka.demo.VirtualAc
 import app.pakka.eval.IrBench
 import app.pakka.eval.IrBenchScreen
 import app.pakka.eval.IrInfo
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.util.Locale
-import app.pakka.pairing.BeepCalibration
-import app.pakka.camera.CropSetup
-import app.pakka.camera.DisplayCamera
-import app.pakka.camera.settings
-import app.pakka.ui.setup.AlertsView
-import app.pakka.ui.setup.CropScreen
-import app.pakka.ui.setup.ConsentScreen
-import app.pakka.ui.setup.PairingScreen
 import app.pakka.input.KeyRouter
-import java.time.Instant
-import java.time.ZoneId
-import app.pakka.ui.dock.DockScreen
+import app.pakka.llm.ModelPins
+import app.pakka.pairing.BeepCalibration
 import app.pakka.ui.debug.DebugInfo
 import app.pakka.ui.debug.DebugOverlay
+import app.pakka.ui.dock.DockScreen
 import app.pakka.ui.dock.StatesGallery
+import app.pakka.ui.setup.AlertsView
+import app.pakka.ui.setup.ConsentScreen
+import app.pakka.ui.setup.CropScreen
+import app.pakka.ui.setup.PairingScreen
 import app.pakka.ui.theme.DayDock
+import java.time.Instant
+import java.time.ZoneId
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The dock window: landscape, kept on, immersive, true black. The action runner drives the state. A long press
@@ -95,6 +96,11 @@ class DockActivity : ComponentActivity() {
     private val displayCamera by lazy { DisplayCamera(this, this) }
 
     private val cameraGranted = mutableStateOf(false)
+
+    /** A12 Step 2: a model file the child downloaded from the README link (the picker path of NFR-11). */
+    private val pickModel = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { container.importModel(it) }
+    }
 
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         Log.i(TAG, "camera permission: $granted")
@@ -135,6 +141,7 @@ class DockActivity : ComponentActivity() {
         }
         val demo = container.demoMode
         cameraGranted.value = displayCamera.hasPermission()
+        container.startModel()
         container.displayReader.calibration?.let { displayCamera.configure(it.settings()) }
         container.displayReader.attach(displayCamera)
         setContent {
@@ -214,6 +221,15 @@ class DockActivity : ComponentActivity() {
                     onForce = { container.forceFamily(it); window.decorView.postDelayed({ refresh() }, 300) },
                     onAlerts = { alertsView = alertsView(); alertsOpen = true },
                     onCrop = { cropOpen = true },
+                    onTyped = { text ->
+                        if (text.isNotBlank()) {
+                            container.runner.submit(ActionRequest.Typed(text))
+                            overlay = false
+                        }
+                    },
+                    onPickModel = { pickModel.launch(arrayOf("*/*")) },
+                    revisions = ModelPins.ALL.map { it.revision.take(7) },
+                    onDownload = { i -> container.downloadModel(ModelPins.ALL[i]); refresh() },
                     families = FORCEABLE,
                     onRefresh = refresh,
                     onClose = { overlay = false },
@@ -223,9 +239,10 @@ class DockActivity : ComponentActivity() {
                     val night by vm.night.collectAsState()
                     val receipt by vm.receipt.collectAsState()
                     val demoAc = if (demo) container.virtualAc.state.collectAsState().value else null
+                    val typed by container.runner.typed.collectAsState()
                     DockScreen(
                         ui, night = night, receipt = receipt, onTalkAreaTap = { router.onTalkArea() },
-                        onTalkAreaLongPress = { refresh(); overlay = true }, demoAc = demoAc,
+                        onTalkAreaLongPress = { refresh(); overlay = true }, demoAc = demoAc, typed = typed,
                     )
                 }
             }
@@ -256,6 +273,8 @@ class DockActivity : ComponentActivity() {
         display = if (demo()) "not used in demo mode (the virtual AC has no display)" else container.displayReader.status() +
             (displayCamera.lastError?.let { " · camera: $it" } ?: "") +
             (displayCamera.frameSize?.let { " · ${it.width}×${it.height}" } ?: ""),
+        model = container.llm.status.value,
+        modelNote = container.modelNote,
     )
 
     private fun alertsView(): AlertsView {

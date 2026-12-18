@@ -190,3 +190,12 @@ class DisplayReader(
         const val RELOCATE_EVERY_NS = 1_000_000_000L
     }
 }
+
+/** NFR-7: above 0.85 thermal headroom, no camera burst. The display gives no evidence, so the beep decides. */
+class HotGatedDisplay(private val inner: DisplaySource, private val hot: () -> Boolean) : DisplaySource {
+    override fun prepare() {
+        if (!hot()) inner.prepare()
+    }
+
+    override suspend fun read(notBeforeNs: Long): DisplayRead? = if (hot()) null else inner.read(notBeforeNs)
+}

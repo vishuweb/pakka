@@ -1,21 +1,25 @@
 package app.pakka
 
+import android.app.ActivityManager
 import android.content.Context
+import android.net.Uri
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.edit
-import app.pakka.audio.AndroidRecorder
-import app.pakka.audio.AudioHub
-import app.pakka.audio.MicBeepSource
-import app.pakka.audio.MicPurpose
 import app.pakka.alerts.AlertSender
-import app.pakka.camera.DisplayReader
-import app.pakka.camera.PrefsCropStore
 import app.pakka.alerts.AlertSettings
 import app.pakka.alerts.HomeLabel
 import app.pakka.alerts.QueueStore
 import app.pakka.alerts.RelayAccount
 import app.pakka.alerts.RelayClient
+import app.pakka.audio.AndroidRecorder
+import app.pakka.audio.AudioHub
+import app.pakka.audio.MicBeepSource
+import app.pakka.audio.MicPurpose
+import app.pakka.camera.DisplayReader
+import app.pakka.camera.HotGatedDisplay
+import app.pakka.camera.PrefsCropStore
 import app.pakka.core.alerts.AlertQueue
 import app.pakka.core.alerts.FaultType
 import app.pakka.core.audio.dsp.BeepTemplate
@@ -29,14 +33,21 @@ import app.pakka.demo.DemoIrPort
 import app.pakka.demo.DemoMode
 import app.pakka.demo.ToneBeeper
 import app.pakka.demo.VirtualAc
+import app.pakka.dock.ActionRequest
 import app.pakka.dock.ActionRunner
 import app.pakka.dock.BeepSource
 import app.pakka.dock.Home
-import app.pakka.dock.ActionRequest
 import app.pakka.ir.AndroidIrPort
 import app.pakka.ir.ConsumerIrHal
 import app.pakka.ir.IrCap
 import app.pakka.ir.IrHal
+import app.pakka.llm.LiteRtRuntime
+import app.pakka.llm.LlmEngine
+import app.pakka.llm.ModelDownloader
+import app.pakka.llm.ModelLocator
+import app.pakka.llm.ModelPin
+import app.pakka.llm.PrefsCheckedStore
+import app.pakka.llm.ThermalGate
 import app.pakka.pairing.PairedAcStore
 import app.pakka.pairing.PairingDriver
 import app.pakka.pairing.PrefsPairedAcStore
@@ -44,27 +55,30 @@ import app.pakka.schedule.AndroidAlarms
 import app.pakka.schedule.OffTimeScheduler
 import app.pakka.schedule.PrefsOffTimeStore
 import app.pakka.speech.ListenResult
-import app.pakka.trace.FileTraceWriter
 import app.pakka.speech.Listener
 import app.pakka.speech.ModelFiles
 import app.pakka.speech.SileroDetector
 import app.pakka.speech.Vad
 import app.pakka.speech.VoskDecoder
 import app.pakka.speech.VoskListener
+import app.pakka.trace.FileTraceWriter
 import app.pakka.tts.ClipRegistry
 import app.pakka.tts.Speaker
 import app.pakka.tts.VoiceLines
+import java.io.File
+import java.time.ZoneId
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.time.ZoneId
-import java.util.UUID
 
 /**
  * Hand-written dependency container. On an IR phone outside demo mode frames go to the emitter through
@@ -258,6 +272,102 @@ class AppContainer(val context: Context) {
         if (deleted) "Alerts are off. Nothing is sent." else "Alerts are off on this phone and nothing is sent. The relay couldn't be reached to delete this home."
     }
 
+    /** NFR-7: thermal headroom, read at most every 10 s. */
+    val thermal: ThermalGate by lazy {
+        ThermalGate({ context.getSystemService(PowerManager::class.java)?.getThermalHeadroom(10) }, SystemClock::elapsedRealtime)
+    }
+
+    /** A12 Step 2: the app's own `files/models/` (download, picked file), then `/data/local/tmp/llm/` (adb push). */
+    val modelLocator: ModelLocator by lazy {
+        val own = context.getExternalFilesDir("models") ?: File(context.filesDir, "models")
+        ModelLocator(listOf(own, File("/data/local/tmp/llm")), checked = PrefsCheckedStore(context))
+    }
+
+    val modelDownloader: ModelDownloader by lazy { ModelDownloader(context, modelLocator) }
+
+    /** Gemma (A12): loaded once at dock start on an 8 GB phone with a pinned model file; else fixed phrases only. */
+    val llm: LlmEngine by lazy {
+        val ram = context.getSystemService(ActivityManager::class.java)?.let { am ->
+            ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem
+        } ?: 0L
+        LlmEngine(
+            LiteRtRuntime(context.cacheDir.path), ram, thermal::hot, SystemClock::elapsedRealtime,
+            headroom = thermal::headroom, log = { Log.i("Model", it) },
+        )
+    }
+
+    /** The model's file copy or download, for the overlay. */
+    @Volatile var modelNote: String? = null
+        private set
+    private var modelJob: Job? = null
+    private val watchingDownload = AtomicBoolean(false)
+
+    /** At dock start: find and check the model file (hashed once per file), then load it. */
+    fun startModel() {
+        if (!llm.allowed || modelJob?.isActive == true) return
+        modelJob = appScope.launch(Dispatchers.IO) {
+            llm.note("checking the model file (SHA-256; the first time takes a while)")
+            when (val r = modelLocator.find()) {
+                is ModelLocator.Result.Found -> llm.open(r.file.path)
+                is ModelLocator.Result.Missing -> llm.note("no model file: adb push it to ${r.looked.last().parent}, pick it, or download it")
+                is ModelLocator.Result.Rejected -> llm.note("model file not used: ${r.why}")
+            }
+            watchDownload()
+        }
+    }
+
+    /** Copies a model file the child picked (never the APK's), checks it against the pins, and loads it. */
+    fun importModel(uri: Uri) {
+        appScope.launch(Dispatchers.IO) {
+            val input = runCatching { context.contentResolver.openInputStream(uri) }.getOrNull()
+            if (input == null) {
+                modelNote = "couldn't open the picked file"
+                return@launch
+            }
+            val r = modelLocator.import(input) { n -> modelNote = "copying and checking: ${n / 1_000_000} MB" }
+            modelNote = when (r) {
+                is ModelLocator.Result.Found -> "copied and checked: revision ${r.pin.revision.take(7)}"
+                is ModelLocator.Result.Rejected -> "picked file not used: ${r.why}"
+                is ModelLocator.Result.Missing -> null
+            }
+            if (r is ModelLocator.Result.Found) llm.open(r.file.path)
+        }
+    }
+
+    fun downloadModel(pin: ModelPin) {
+        modelNote = modelDownloader.start(pin)
+        appScope.launch(Dispatchers.IO) { watchDownload() }
+    }
+
+    private suspend fun watchDownload() {
+        if (!watchingDownload.compareAndSet(false, true)) return
+        try {
+            while (true) {
+                when (val s = modelDownloader.poll()) {
+                    ModelDownloader.State.None -> return
+                    is ModelDownloader.State.Running -> modelNote = "download: ${s.text}"
+                    is ModelDownloader.State.Failed -> {
+                        modelNote = s.text
+                        return
+                    }
+                    is ModelDownloader.State.Done -> {
+                        val r = s.result
+                        modelNote = when (r) {
+                            is ModelLocator.Result.Found -> "downloaded and checked: revision ${r.pin.revision.take(7)}"
+                            is ModelLocator.Result.Rejected -> "download not used: ${r.why}"
+                            is ModelLocator.Result.Missing -> null
+                        }
+                        if (r is ModelLocator.Result.Found) llm.open(r.file.path)
+                        return
+                    }
+                }
+                delay(5_000)
+            }
+        } finally {
+            watchingDownload.set(false)
+        }
+    }
+
     /** At app start: loads the saved queue and starts the drain off the main thread (alerts saved before a restart go out). */
     fun startAlerts() {
         appScope.launch(Dispatchers.IO) { alertSender }
@@ -271,9 +381,9 @@ class AppContainer(val context: Context) {
             voice = speaker,
             listener = listener,
             grammar = grammar,
-            planner = null,   // A12
+            planner = llm,   // ready only once a pinned model file has loaded (A12)
             beeps = beepSource,
-            display = if (demo) null else displayReader,   // the virtual AC has no display to film
+            display = if (demo) null else HotGatedDisplay(displayReader, thermal::hot),   // the virtual AC has no display to film
             alerts = alertQueue,
             trace = TraceWriter { traceFile.write(it); Log.i("Trace", it) },
             night = night,

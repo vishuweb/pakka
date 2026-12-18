@@ -17,6 +17,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -41,6 +46,8 @@ data class DebugInfo(
     val ir: String? = null,         // "longest frame 500 ms (inferred) · lag 3.2 ms"; null in demo mode
     val alerts: String = "off (talking remote only)",
     val display: String = "not set up (no camera use)",
+    val model: String = "not loaded",
+    val modelNote: String? = null,
 )
 
 /**
@@ -59,6 +66,10 @@ fun DebugOverlay(
     onForce: (String?) -> Unit,
     onAlerts: () -> Unit,
     onCrop: () -> Unit,
+    onTyped: (String) -> Unit,
+    onPickModel: () -> Unit,
+    revisions: List<String>,
+    onDownload: (Int) -> Unit,
     families: List<String>,
     onRefresh: () -> Unit,
     onClose: () -> Unit,
@@ -107,7 +118,25 @@ fun DebugOverlay(
             families.forEach { id -> Button(id) { onForce(id) } }
             Button("Forget") { onForce(null) }
         }
-        Text("Not built yet: typed command (A12)", 12, color = c.inkSoft)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Model: ${info.model}", 14)
+            Button("Pick the model file", onPickModel)
+            revisions.forEachIndexed { i, r -> Button("Download $r (Wi-Fi)") { onDownload(i) } }
+        }
+        info.modelNote?.let { Text(it, 12, color = c.inkSoft) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            var typed by remember { mutableStateOf("") }
+            Text("Typed command:", 14)
+            BasicTextField(
+                typed, { typed = it }, singleLine = true,
+                textStyle = TextStyle(color = c.ink, fontSize = 15.sp),
+                modifier = Modifier.weight(1f).border(1.dp, c.outline, RoundedCornerShape(4.dp)).padding(8.dp),
+            )
+            Button("Send typed") {
+                onTyped(typed.trim())
+                typed = ""
+            }
+        }
         Text("Last ${traces.size} actions, newest first", 14, FontWeight.Medium)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(traces) { line ->
@@ -153,6 +182,6 @@ private fun DebugOverlayPreview() {
             "{\"tap_ts\":1797582600000,\"path\":\"grammar\",\"readback\":\"ac n26 haan_ho_to_button\",\"ir_ms\":51,\"verify\":\"ACKNOWLEDGED\",\"total_ms\":9200,\"beep_delay_ms\":[300],\"retries\":0,\"simulated\":true}",
         ),
         info = DebugInfo(0.31f, demoActive = true, demoSwitchedOn = false, hasIrEmitter = false, offTime = "04:00", acFamily = "VOLTAS (paired, 1 copy)"),
-        onDemo = {}, onGallery = {}, onExport = {}, onPair = {}, onBench = {}, onForce = {}, onAlerts = {}, onCrop = {}, families = listOf("LG", "VOLTAS", "GREE"), onRefresh = {}, onClose = {},
+        onDemo = {}, onGallery = {}, onExport = {}, onPair = {}, onBench = {}, onForce = {}, onAlerts = {}, onCrop = {}, onTyped = {}, onPickModel = {}, revisions = listOf("7fa1d78", "ee5aff3"), onDownload = {}, families = listOf("LG", "VOLTAS", "GREE"), onRefresh = {}, onClose = {},
     )
 }

@@ -14,6 +14,9 @@ sealed interface ActionRequest {
     /** The off-time alarm fired (A10 Step 4). */
     data object OffTime : ActionRequest
 
+    /** A12 Step 4b (FR-NLU-2 fallback): words typed in the debug overlay, through the model and the same read-back. */
+    data class Typed(val text: String) : ActionRequest
+
     /**
      * Pairing (A13). [acWasOn]: the child's answer to "is the AC on now?", so it can be put back (the display reading,
      * A11, will replace the question). [setTemplate]: the SET beep learned from the remote's presses, if any.
@@ -37,9 +40,18 @@ interface DisplaySource {
 
 /** Gemma on the phone (A12). Null result: no model, or it gave nothing usable. */
 interface Planner {
+    /** False while there is no model (not loaded, no file, a small phone): the dock then never shows "thinking". */
+    fun ready(): Boolean = true
+
     suspend fun planAudio(pcm: ByteArray, state: String): List<ToolCall>?
     suspend fun planText(text: String, state: String): List<ToolCall>?
+
+    /** How the last call went, for the trace. */
+    fun lastStats(): PlanStats? = null
 }
+
+/** One model call: the backend, the audio length, the time it took and how it ended ("ok", "timeout", "hot", …). */
+data class PlanStats(val backend: String, val audioMs: Long?, val llmMs: Long, val outcome: String, val thermalHeadroom: Float? = null)
 
 /** The phone's own alarm for an off-time (A10 Step 4, D-05). */
 interface OffTimer {

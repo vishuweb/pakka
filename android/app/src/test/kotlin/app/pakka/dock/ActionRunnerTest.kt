@@ -70,7 +70,9 @@ class ActionRunnerTest {
     private class FakeListener(vararg results: Any) : Listener {
         private val queue = ArrayDeque(results.toList())
         var ended = 0
+        var listens = 0
         override suspend fun listen(windowMs: Long): ListenResult {
+            listens++
             delay(1_500)
             return when (val r = queue.removeFirstOrNull() ?: ListenResult.Silence) {
                 is Throwable -> throw r
@@ -403,6 +405,72 @@ class ActionRunnerTest {
         r.done(1)
         assertEquals(listOf(lg.encode(AcState.COMFORT.copy(tempC = 24))), r.port.sent)
         assertTrue("\"path\":\"model\"" in r.trace.single())
+    }
+
+    @Test
+    fun theModelsNumbersGoIntoTheTrace() = runTest {
+        val planner = object : Planner {
+            override suspend fun planAudio(pcm: ByteArray, state: String) = listOf(ToolCall("set_ac", mapOf("temp" to 24)))
+            override suspend fun planText(text: String, state: String): List<ToolCall>? = null
+            override fun lastStats() = PlanStats("gpu+audio", audioMs = 2_000, llmMs = 1_500, outcome = "ok", thermalHeadroom = 0.4f)
+        }
+        val r = Rig(this, LocalTime.of(15, 0), listener = FakeListener(ListenResult.Heard("कुछ और", ByteArray(64_000))), planner = planner)
+        r.yesAfterReadBackStarts(this, 500)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        val line = r.trace.single()
+        for (k in listOf("\"backend\":\"gpu+audio\"", "\"audio_ms\":2000", "\"llm_ms\":1500", "\"thermal\":0.4")) assertTrue(k in line, "$k in $line")
+    }
+
+    @Test
+    fun aTypedCommandGoesThroughTheModelAndTheSameReadBack() = runTest {
+        var typed: String? = null
+        val planner = object : Planner {
+            override suspend fun planAudio(pcm: ByteArray, state: String): List<ToolCall>? = null
+            override suspend fun planText(text: String, state: String): List<ToolCall>? {
+                typed = text
+                return listOf(ToolCall("set_ac", mapOf("temp" to 24)))
+            }
+            override fun lastStats() = PlanStats("cpu text-only", audioMs = null, llmMs = 1_234, outcome = "ok")
+        }
+        val listener = FakeListener()
+        val r = Rig(this, LocalTime.of(15, 0), listener = listener, planner = planner)
+        val seen = mutableListOf<Boolean>()
+        val watch = launch { r.runner.typed.collect { seen += it } }
+        r.yesAfterReadBackStarts(this, 500)
+        r.runner.submit(ActionRequest.Typed("thoda thanda kar do"))
+        r.done(1)
+        watch.cancel()
+        assertEquals("thoda thanda kar do", typed)
+        assertEquals(0, listener.listens, "a typed command opens no mic")
+        assertEquals(listOf(lg.encode(AcState.COMFORT.copy(tempC = 24))), r.port.sent, "sent only after the yes")
+        val line = r.trace.single()
+        assertTrue("\"path\":\"typed\"" in line && "\"backend\":\"cpu text-only\"" in line && "\"llm_ms\":1234" in line, line)
+        assertTrue(true in seen, "the dock shows it was typed")
+        assertFalse(r.runner.typed.value, "and stops once idle")
+    }
+
+    @Test
+    fun aTypedCommandIsNeverSentWithoutTheYes() = runTest {
+        val planner = object : Planner {
+            override suspend fun planAudio(pcm: ByteArray, state: String): List<ToolCall>? = null
+            override suspend fun planText(text: String, state: String) = listOf(ToolCall("set_ac", mapOf("temp" to 24)))
+        }
+        val r = Rig(this, LocalTime.of(15, 0), planner = planner)
+        r.runner.submit(ActionRequest.Typed("thoda thanda kar do"))
+        r.done(1)
+        assertTrue(r.port.sent.isEmpty())
+        assertTrue("\"confirm\":false" in r.trace.single(), r.trace.single())
+    }
+
+    @Test
+    fun aTypedCommandWithoutAModelSaysV05AndSendsNothing() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0))
+        r.runner.submit(ActionRequest.Typed("thoda thanda kar do"))
+        r.done(1)
+        assertTrue(r.port.sent.isEmpty())
+        assertTrue(VoiceLines.v05() in r.voice.said, r.voice.said.toString())
+        assertTrue("\"path\":\"typed\"" in r.trace.single(), r.trace.single())
     }
 
     @Test

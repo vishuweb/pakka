@@ -28,6 +28,7 @@ import app.pakka.core.nlu.IntentGrammar
 import app.pakka.core.nlu.PlanBuilder
 import app.pakka.core.nlu.PlanContext
 import app.pakka.core.nlu.ReadBack
+import app.pakka.core.nlu.ToolCall
 import app.pakka.core.nlu.Understood
 import app.pakka.core.nlu.Validation
 import app.pakka.core.nlu.Validator
@@ -122,6 +123,10 @@ class ActionRunner(
     private val _phase = MutableStateFlow(DockPhase.IDLE)
     val phase: StateFlow<DockPhase> = _phase.asStateFlow()
 
+    private val _typed = MutableStateFlow(false)
+    /** True while a typed command (A12 Step 4b) runs, so the dock can label it as typed. */
+    val typed: StateFlow<Boolean> = _typed.asStateFlow()
+
     private var lastConfirmed: AcState? = null
     private var lastSent: AcState? = null
     private var acOff = false
@@ -191,6 +196,7 @@ class ActionRunner(
             when (r) {
                 ActionRequest.Tap -> tap(t)
                 ActionRequest.OffTime -> offTime(t)
+                is ActionRequest.Typed -> typed(r, t)
                 is ActionRequest.Pairing -> pair(r, t)
                 is ActionRequest.ForceFamily -> force(r, t)
                 is ActionRequest.CheckPlacement -> checkPlacement(r, t)
@@ -228,7 +234,7 @@ class ActionRunner(
                     t.path = "grammar"
                     v = PlanBuilder.fromIntent(m, context())
                 }
-                Understood.NoMatch -> v = askModel(heard, t)
+                Understood.NoMatch -> v = askModel(t, "model") { p, state -> p.planAudio(heard.pcm, state) }
             }
         }
 
@@ -242,7 +248,28 @@ class ActionRunner(
             v = PlanBuilder.fromIntent(m, ctx)
             question = (v as? Validation.Ok)?.let { offerQuestion(m, it.plan) }
         }
+        confirmAndRun(v, question, t)
+    }
 
+    /** A12 Step 4b: typed words go to the model only (no mic), then the same validator, read-back and yes. */
+    private suspend fun typed(r: ActionRequest.Typed, t: TraceLine) {
+        t.path = "typed"
+        _typed.value = true
+        try {
+            val v = askModel(t, "typed") { p, state -> p.planText(r.text, state) }
+            if (v == null) {
+                voice.say(VoiceLines.v05())
+                toIdle()
+                return
+            }
+            confirmAndRun(v, null, t)
+        } finally {
+            _typed.value = false
+        }
+    }
+
+    /** The read-back ([question], else the plan's), the yes window, then the send. Nothing is sent without the yes. */
+    private suspend fun confirmAndRun(v: Validation, question: List<Clip>?, t: TraceLine) {
         val plan = (v as? Validation.Ok)?.plan?.let { forHome(it) }
         if (plan == null) {
             t.valid = false
@@ -271,19 +298,30 @@ class ActionRunner(
         execute(plan, t)
     }
 
-    private suspend fun askModel(heard: ListenResult.Heard, t: TraceLine): Validation? {
-        val p = planner ?: return null
+    private suspend fun askModel(t: TraceLine, path: String, ask: suspend (Planner, String) -> List<ToolCall>?): Validation? {
+        val p = planner?.takeIf { it.ready() } ?: return null
         show(DockPhase.THINKING, _ui.value)
         val ctx = context()
         val calls = try {
-            p.planAudio(heard.pcm, stateLine(ctx))
+            ask(p, stateLine(ctx))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "model failed", e)
             null
-        } ?: return null
-        t.path = "model"
+        }
+        val stats = p.lastStats()
+        stats?.let {
+            t.backend = it.backend
+            t.audioMs = it.audioMs
+            t.llmMs = it.llmMs
+            t.thermal = it.thermalHeadroom
+        }
+        if (calls == null) {
+            stats?.let { t.rawCalls = "none (${it.outcome})" }
+            return null
+        }
+        t.path = path
         t.rawCalls = calls.joinToString("; ") { "${it.name}${it.args}" }
         return Validator.validate(calls, ctx)
     }
@@ -614,6 +652,10 @@ class ActionRunner(
     /** One trace line, filled in as the action runs. */
     private class TraceLine(val tapTs: Long) {
         var path: String? = null
+        var backend: String? = null
+        var audioMs: Long? = null
+        var llmMs: Long? = null
+        var thermal: Float? = null
         var rawCalls: String? = null
         var valid = false
         var readback = ""
@@ -643,11 +685,11 @@ class ActionRunner(
         }
 
         fun build(nowMs: Long, simulated: Boolean) = TapTrace(
-            tapTs = tapTs, path = path ?: error?.let { "error" } ?: "none", backend = null, initMs = null, audioMs = null,
-            prefillTokens = null, ttftMs = null, decodeTokens = null, llmMs = null, rawCalls = rawCalls, valid = valid,
+            tapTs = tapTs, path = path ?: error?.let { "error" } ?: "none", backend = backend, initMs = null, audioMs = audioMs,
+            prefillTokens = null, ttftMs = null, decodeTokens = null, llmMs = llmMs, rawCalls = rawCalls, valid = valid,
             readback = readback, confirm = confirm, irMs = irMs, verify = verify, totalMs = nowMs - tapTs,
             txStartMs = txStartMs, txEndMs = txEndMs, beepDelayMs = beepDelayMs, beepKind = beepKind,
-            display = display, displayMargin = displayMargin, retries = retries, simulated = simulated,
+            display = display, displayMargin = displayMargin, retries = retries, thermalHeadroom = thermal, simulated = simulated,
             forcedFamily = forced, pairing = pairing,
         )
     }

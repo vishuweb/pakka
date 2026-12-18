@@ -57,6 +57,11 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.camera.camera2)
     implementation(libs.camera.lifecycle)
+    implementation(libs.litertlm.android) {
+        // Play's model delivery (LiteRT's AiPackModelProvider) is unused; it would bring Google Play services and
+        // androidx.fragment 1.1.0 into the app. The model comes from adb push, the file picker or the download.
+        exclude(group = "com.google.android.play", module = "ai-delivery")
+    }
     implementation(libs.coroutines.core)
     // Vosk without its transitive JNA jar: the JNA AAR carries the native libraries.
     implementation(libs.vosk.android) { artifact { type = "aar" } }
