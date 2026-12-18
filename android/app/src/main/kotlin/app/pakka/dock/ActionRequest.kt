@@ -29,6 +29,9 @@ sealed interface ActionRequest {
 
 /** The AC display, read by the camera (A11). Null: no camera or no crop. */
 interface DisplaySource {
+    /** At the start of a request: get ready to read (the camera starts, so it has settled when the IR goes out). */
+    fun prepare() {}
+
     suspend fun read(notBeforeNs: Long): DisplayRead?
 }
 

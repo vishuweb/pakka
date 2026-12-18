@@ -40,6 +40,7 @@ data class DebugInfo(
     val acFamily: String? = null,   // "LG (paired, 1 copy)", "GREE (forced)"; null: none
     val ir: String? = null,         // "longest frame 500 ms (inferred) · lag 3.2 ms"; null in demo mode
     val alerts: String = "off (talking remote only)",
+    val display: String = "not set up (no camera use)",
 )
 
 /**
@@ -57,6 +58,7 @@ fun DebugOverlay(
     onBench: () -> Unit,
     onForce: (String?) -> Unit,
     onAlerts: () -> Unit,
+    onCrop: () -> Unit,
     families: List<String>,
     onRefresh: () -> Unit,
     onClose: () -> Unit,
@@ -96,12 +98,16 @@ fun DebugOverlay(
             Text("Alerts: ${info.alerts}", 14)
             Button("Alerts", onAlerts)
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Display: ${info.display}", 14)
+            Button("Display crop", onCrop)
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Force a family:", 13)
             families.forEach { id -> Button(id) { onForce(id) } }
             Button("Forget") { onForce(null) }
         }
-        Text("Not built yet: typed command (A12), display reading on/off (A11)", 12, color = c.inkSoft)
+        Text("Not built yet: typed command (A12)", 12, color = c.inkSoft)
         Text("Last ${traces.size} actions, newest first", 14, FontWeight.Medium)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(traces) { line ->
@@ -147,6 +153,6 @@ private fun DebugOverlayPreview() {
             "{\"tap_ts\":1797582600000,\"path\":\"grammar\",\"readback\":\"ac n26 haan_ho_to_button\",\"ir_ms\":51,\"verify\":\"ACKNOWLEDGED\",\"total_ms\":9200,\"beep_delay_ms\":[300],\"retries\":0,\"simulated\":true}",
         ),
         info = DebugInfo(0.31f, demoActive = true, demoSwitchedOn = false, hasIrEmitter = false, offTime = "04:00", acFamily = "VOLTAS (paired, 1 copy)"),
-        onDemo = {}, onGallery = {}, onExport = {}, onPair = {}, onBench = {}, onForce = {}, onAlerts = {}, families = listOf("LG", "VOLTAS", "GREE"), onRefresh = {}, onClose = {},
+        onDemo = {}, onGallery = {}, onExport = {}, onPair = {}, onBench = {}, onForce = {}, onAlerts = {}, onCrop = {}, families = listOf("LG", "VOLTAS", "GREE"), onRefresh = {}, onClose = {},
     )
 }

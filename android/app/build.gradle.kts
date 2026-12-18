@@ -55,6 +55,8 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.zxing.core)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
     implementation(libs.coroutines.core)
     // Vosk without its transitive JNA jar: the JNA AAR carries the native libraries.
     implementation(libs.vosk.android) { artifact { type = "aar" } }

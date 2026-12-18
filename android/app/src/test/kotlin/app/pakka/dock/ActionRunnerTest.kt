@@ -104,6 +104,11 @@ class ActionRunnerTest {
     }
 
     private class FakeDisplay(var value: DisplayRead?) : DisplaySource {
+        var port: FakeIrPort? = null
+        var preparedBeforeSend: Boolean? = null
+        override fun prepare() {
+            if (preparedBeforeSend == null) preparedBeforeSend = port?.sent?.isEmpty() ?: true
+        }
         override suspend fun read(notBeforeNs: Long): DisplayRead? = value
     }
 
@@ -194,6 +199,19 @@ class ActionRunnerTest {
         assertEquals(listOf(at4), r.offTimer.scheduled, "the 4 am off-time is set as an alarm")
         assertEquals(1, r.trace.size)
         assertTrue("\"verify\":\"ACKNOWLEDGED\"" in r.trace[0], r.trace[0])
+    }
+
+    @Test
+    fun theCameraIsPreparedAtTheTapBeforeAnythingIsSent() = runTest {
+        val d = FakeDisplay(DisplayRead.Value(26, 0.8f))
+        val r = Rig(this, LocalTime.of(21, 30), display = d)
+        d.port = r.port
+        assertEquals(null, d.preparedBeforeSend, "an idle runner starts no camera")
+        r.yesAfterReadBackStarts(this, 3_000)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(true, d.preparedBeforeSend, "prepare() ran before the first frame went out")
+        assertTrue(DockUiState.Verified(26) in r.states)
     }
 
     @Test

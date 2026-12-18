@@ -186,6 +186,7 @@ class ActionRunner(
         hold?.cancel()
         currentReceipt = Receipt()
         val t = TraceLine(clock())
+        if (r == ActionRequest.Tap || r == ActionRequest.OffTime) display?.prepare()   // the camera settles while the parent speaks
         try {
             when (r) {
                 ActionRequest.Tap -> tap(t)
@@ -584,7 +585,7 @@ class ActionRunner(
     private fun isNight() = night.isNight(local())
 
     private fun context() = PlanContext(
-        base = null,   // the display read before a change comes with A11 (FR-AC-1)
+        base = null,   // FR-AC-1's display read before a change: not built (A11 reads only after a send)
         lastConfirmed = lastConfirmed,
         nowMs = clock(),
         local = local(),

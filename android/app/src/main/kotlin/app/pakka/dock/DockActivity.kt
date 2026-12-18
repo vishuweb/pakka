@@ -45,7 +45,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import app.pakka.pairing.BeepCalibration
+import app.pakka.camera.CropSetup
+import app.pakka.camera.DisplayCamera
+import app.pakka.camera.settings
 import app.pakka.ui.setup.AlertsView
+import app.pakka.ui.setup.CropScreen
 import app.pakka.ui.setup.ConsentScreen
 import app.pakka.ui.setup.PairingScreen
 import app.pakka.input.KeyRouter
@@ -87,6 +91,22 @@ class DockActivity : ComponentActivity() {
         Log.i(TAG, "microphone permission: $granted")
     }
 
+    /** The back camera for the AC display (A11); the reader starts it at a tap once a crop is set up. */
+    private val displayCamera by lazy { DisplayCamera(this, this) }
+
+    private val cameraGranted = mutableStateOf(false)
+
+    private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        Log.i(TAG, "camera permission: $granted")
+        cameraGranted.value = granted
+    }
+
+    override fun onDestroy() {
+        container.displayReader.detach(displayCamera)
+        displayCamera.close()
+        super.onDestroy()
+    }
+
     // Overriding the platform Activity.dispatchKeyEvent is public API; lint flags the androidx.core override.
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
@@ -114,11 +134,15 @@ class DockActivity : ComponentActivity() {
             askMic.launch(Manifest.permission.RECORD_AUDIO)
         }
         val demo = container.demoMode
+        cameraGranted.value = displayCamera.hasPermission()
+        container.displayReader.calibration?.let { displayCamera.configure(it.settings()) }
+        container.displayReader.attach(displayCamera)
         setContent {
             var overlay by remember { mutableStateOf(false) }
             var pairingOpen by remember { mutableStateOf(false) }
             var benchOpen by remember { mutableStateOf(false) }
             var alertsOpen by remember { mutableStateOf(false) }
+            var cropOpen by remember { mutableStateOf(false) }
             var alertsView by remember { mutableStateOf<AlertsView?>(null) }
             var irInfo by remember { mutableStateOf(irInfo()) }
             var galleryOpen by remember { mutableStateOf(gallery) }
@@ -145,6 +169,20 @@ class DockActivity : ComponentActivity() {
                     onCap = { container.setIrCap(it); irInfo = irInfo() },
                     onClose = { benchOpen = false; refresh() },
                 )
+                cropOpen -> {
+                    val setup = remember { CropSetup(displayCamera, container.displayReader) }
+                    var status by remember { mutableStateOf(container.displayReader.status()) }
+                    CropScreen(
+                        hasPermission = cameraGranted.value, status = status,
+                        setUp = container.displayReader.calibration != null,
+                        onAskPermission = { askCamera.launch(Manifest.permission.CAMERA) },
+                        picture = { z -> setup.picture(z) },
+                        check = { snap, quad, shown -> setup.check(snap, quad, shown) },
+                        onSave = { setup.save(it); status = container.displayReader.status() },
+                        onForget = { container.displayReader.forget(); status = container.displayReader.status() },
+                        onClose = { setup.close(); cropOpen = false; refresh() },
+                    )
+                }
                 alertsOpen -> alertsView?.let { v ->
                     val reload: suspend () -> Unit = { alertsView = withContext(Dispatchers.IO) { alertsView() } }
                     ConsentScreen(
@@ -175,6 +213,7 @@ class DockActivity : ComponentActivity() {
                     onBench = { irInfo = irInfo(); benchOpen = true },
                     onForce = { container.forceFamily(it); window.decorView.postDelayed({ refresh() }, 300) },
                     onAlerts = { alertsView = alertsView(); alertsOpen = true },
+                    onCrop = { cropOpen = true },
                     families = FORCEABLE,
                     onRefresh = refresh,
                     onClose = { overlay = false },
@@ -214,6 +253,9 @@ class DockActivity : ComponentActivity() {
             val waiting = container.alertQueue.snapshot().size
             "${a.label.name} · $n type${if (n == 1) "" else "s"} approved" + (if (waiting > 0) " · $waiting waiting" else "")
         } ?: "off (talking remote only)",
+        display = if (demo()) "not used in demo mode (the virtual AC has no display)" else container.displayReader.status() +
+            (displayCamera.lastError?.let { " · camera: $it" } ?: "") +
+            (displayCamera.frameSize?.let { " · ${it.width}×${it.height}" } ?: ""),
     )
 
     private fun alertsView(): AlertsView {

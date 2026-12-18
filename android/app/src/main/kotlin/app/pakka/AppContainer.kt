@@ -9,6 +9,8 @@ import app.pakka.audio.AudioHub
 import app.pakka.audio.MicBeepSource
 import app.pakka.audio.MicPurpose
 import app.pakka.alerts.AlertSender
+import app.pakka.camera.DisplayReader
+import app.pakka.camera.PrefsCropStore
 import app.pakka.alerts.AlertSettings
 import app.pakka.alerts.HomeLabel
 import app.pakka.alerts.QueueStore
@@ -208,6 +210,11 @@ class AppContainer(val context: Context) {
         return Home(ac = id?.let { runCatching { Encoders.byId(it) }.getOrNull() }, acCopies = p?.copies ?: 1, forced = p?.forced == true)
     }
 
+    /** The AC display (A11): read only once a crop is set up; the dock activity attaches the camera. */
+    val displayReader: DisplayReader by lazy {
+        DisplayReader(PrefsCropStore(context), appScope, System::nanoTime, log = { Log.i("Display", it) })
+    }
+
     val alertSettings: AlertSettings by lazy { AlertSettings(context) }
 
     val relay: RelayClient by lazy { RelayClient({ alertSettings.relayUrl }, { alertSettings.account()?.registration?.deviceToken }) }
@@ -266,7 +273,7 @@ class AppContainer(val context: Context) {
             grammar = grammar,
             planner = null,   // A12
             beeps = beepSource,
-            display = null,   // A11
+            display = if (demo) null else displayReader,   // the virtual AC has no display to film
             alerts = alertQueue,
             trace = TraceWriter { traceFile.write(it); Log.i("Trace", it) },
             night = night,
