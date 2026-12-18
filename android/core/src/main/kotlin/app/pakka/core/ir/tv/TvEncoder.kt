@@ -78,8 +78,68 @@ val SamsungTv: TvEncoder = CommandTable(
     frame = Samsung32::frame,
 )
 
+/** Sony TVs: SIRC-12, address 1, three copies (research 02 §2.5: discrete power 0x750 / 0xF50). */
+val SonyTv: TvEncoder = CommandTable(
+    id = "SONY_TV",
+    address = 0x01,
+    on = 0x2E,
+    off = 0x2F,
+    toggle = 0x15,
+    keys = mapOf(TvKey.VOL_UP to 0x12, TvKey.VOL_DOWN to 0x13, TvKey.MUTE to 0x14, TvKey.INPUT to 0x25) +
+        digits(0x09, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08),
+    encode = Sirc::encode,
+    frame = { Sirc.frame(it) },
+)
+
+/**
+ * A set-top box on RC6-6-20 ([Rc6.mode6x20]). Its power is a toggle, so FR-TV-2 applies. The trailer bit flips on
+ * every press and is kept per box, so two presses of one key are never taken as one held key (research 02 §2.5).
+ * A key with no known code is refused rather than guessed.
+ */
+internal class Rc6Box(
+    override val id: String,
+    private val device: Int,
+    private val sub: Int,
+    private val powerCommand: Int,
+    private val keys: Map<TvKey, Int>,
+) : TvEncoder {
+    private var toggle = false
+
+    override val discretePower: Boolean get() = false
+
+    override fun power(on: Boolean?): IrPattern = press(powerCommand)
+
+    override fun key(k: TvKey): IrPattern = press(requireNotNull(keys[k]) { "$id: no code for $k" })
+
+    @Synchronized
+    private fun press(command: Int): IrPattern {
+        toggle = !toggle
+        return Rc6.frame(Rc6.mode6x20(device, sub, command, toggle), 24)
+    }
+}
+
+/**
+ * Tata Play: RC6-6-20, device 0 (research 02 §2.5, from a 2017 LIRC config; the numbers are RC6's standard ones:
+ * 0x0C standby, 0x10 and 0x11 volume, 0x0D mute, 0x00–0x09 digits). Still to be confirmed on a real box.
+ */
+val TataPlayBox: TvEncoder = Rc6Box(
+    id = "TATA_PLAY",
+    device = 0x00,
+    sub = 0x0,
+    powerCommand = 0x0C,
+    keys = mapOf(TvKey.VOL_UP to 0x10, TvKey.VOL_DOWN to 0x11, TvKey.MUTE to 0x0D) +
+        (0..9).associate { TvKey.valueOf("DIGIT_$it") to it },
+)
+
+/** Set-top boxes, for favourite channels (FR-TV-1). */
+object StbEncoders {
+    val all: List<TvEncoder> = listOf(TataPlayBox)
+
+    fun byId(id: String): TvEncoder = requireNotNull(all.firstOrNull { it.id == id }) { "unknown set-top box $id" }
+}
+
 object TvEncoders {
-    val all: List<TvEncoder> = listOf(LgTv, SamsungTv)
+    val all: List<TvEncoder> = listOf(LgTv, SamsungTv, SonyTv)
 
     fun byId(id: String): TvEncoder = requireNotNull(all.firstOrNull { it.id == id }) { "unknown TV encoder $id" }
 }

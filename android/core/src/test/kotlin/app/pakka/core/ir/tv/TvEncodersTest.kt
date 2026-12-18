@@ -66,15 +66,28 @@ class TvEncodersTest {
 
     @Test
     fun everyTvFramePassesTheBudget() {
-        assertEquals(listOf("LG_TV", "SAMSUNG_TV"), TvEncoders.all.map { it.id })
+        val carriers = mapOf("LG_TV" to 38_000, "SAMSUNG_TV" to 38_000, "SONY_TV" to 40_000)
+        assertEquals(carriers.keys.toList(), TvEncoders.all.map { it.id })
         for (tv in TvEncoders.all) {
             val frames = listOf(true, false, null).map { tv.power(it) } + TvKey.entries.map { tv.key(it) }
             for (f in frames) {
-                assertEquals(38_000, f.carrierHz)
-                assertEquals(67, f.timingsUs.size)
+                assertEquals(carriers[tv.id], f.carrierHz)
+                assertEquals(if (tv.id == "SONY_TV") 3 * 26 - 1 else 67, f.timingsUs.size, tv.id)
                 assertEquals(null, PatternBudget.check(f, listOf(30_000..60_000), 200_000))
             }
             assertEquals(frames.size, frames.toSet().size, "${tv.id}: every key has its own code")
+        }
+    }
+
+    @Test
+    fun everyBoxFramePassesTheBudget() {
+        assertEquals(listOf("TATA_PLAY"), StbEncoders.all.map { it.id })
+        for (box in StbEncoders.all) {
+            val frames = listOf(box.power(null)) + TvKey.entries.filter { it != TvKey.INPUT }.map { box.key(it) }
+            for (f in frames) {
+                assertEquals(36_000, f.carrierHz)
+                assertEquals(null, PatternBudget.check(f, listOf(30_000..60_000), 200_000))
+            }
         }
     }
 }

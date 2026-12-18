@@ -156,7 +156,7 @@ object SetupCopy {
             "Agar AC nahi chala aur aap haan kahein, to {naam} ko sirf itna jayega: \"AC jawab nahi de raha\". Raat ki khabar subah 6 baje jaati hai.",
         ),
         ConsentLine(
-            "AC, TV and fan control works offline; only alerts need data. This build runs the AC, and an LG or Samsung TV and an " +
+            "AC, TV and fan control works offline; only alerts need data. This build runs the AC, and an LG, Samsung or Sony TV and an " +
                 "Atomberg fan once they are picked and tested in setup; the set-top box comes later.",
             "AC, TV aur pankha bina internet chalte hain; sirf khabar bhejne mein data lagta hai.",
         ),
@@ -175,13 +175,15 @@ object SetupCopy {
             "Without it, Pakka can still ask and send by button presses, but can't hear requests or check by beep."
 
     /** Wizard step 8 (A16). */
-    const val DEVICES_TV = "TV: pick its brand (LG and Samsung so far), then press Test. Pakka sends volume up once; " +
+    const val DEVICES_TV = "TV: pick its brand (LG, Samsung and Sony so far), then press Test. Pakka sends volume up once; " +
         "say whether the TV's volume went up."
     const val DEVICES_STB = "Set-top box and favourite channels: a later build (its remote codes come next)."
     const val DEVICES_FAN = "Fan: Atomberg fans so far. Press Test: Pakka sends speed 2; say whether the fan changed speed."
     const val DEVICES_RETRY = "Check that the back of the phone points at it, then test again, or choose none."
 
-    private val NAMES = mapOf("LG_TV" to "LG", "SAMSUNG_TV" to "Samsung", "ATOMBERG_FAN" to "Atomberg")
+    private val NAMES = mapOf(
+        "LG_TV" to "LG", "SAMSUNG_TV" to "Samsung", "SONY_TV" to "Sony", "TATA_PLAY" to "Tata Play", "ATOMBERG_FAN" to "Atomberg",
+    )
 
     /** A device's name for the child: "LG", not "LG_TV". */
     fun name(id: String): String = NAMES[id] ?: id

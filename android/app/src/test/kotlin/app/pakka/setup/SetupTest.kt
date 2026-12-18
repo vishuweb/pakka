@@ -1,9 +1,13 @@
 package app.pakka.setup
 
 import app.pakka.alerts.HomeLabel
+import app.pakka.core.ir.fan.FanEncoders
+import app.pakka.core.ir.tv.StbEncoders
+import app.pakka.core.ir.tv.TvEncoders
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -130,5 +134,12 @@ class SetupTest {
             fan = null, fanTested = false, drill = null, alerts = false,
         ).joinToString(" ") { it.label + " " + it.note } + " " + SetupCopy.DEVICES_TV + " " + SetupCopy.DEVICES_FAN + " " + SetupCopy.DEVICES_STB
         for (banned in listOf("first", "zero-touch", "always valid", "all offline", "obeyed")) assertFalse(banned in words.lowercase(), banned)
+    }
+
+    @Test
+    fun everyDeviceHasANameForTheChild() {
+        val ids = TvEncoders.all.map { it.id } + StbEncoders.all.map { it.id } + FanEncoders.all.map { it.id }
+        for (id in ids) assertNotEquals(id, SetupCopy.name(id), id)
+        assertEquals("Sony", SetupCopy.name("SONY_TV"))
     }
 }
