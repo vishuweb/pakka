@@ -50,6 +50,7 @@ data class DebugInfo(
     val eval: String? = null,      // the eval runners' state; null: not the eval build
     val model: String = "not loaded",
     val modelNote: String? = null,
+    val devices: String = "TV none · fan none",
 )
 
 /**
@@ -79,6 +80,10 @@ fun DebugOverlay(
     onDownload: (Int) -> Unit,
     families: List<String>,
     onRefresh: () -> Unit,
+    tvs: List<String> = emptyList(),
+    fans: List<String> = emptyList(),
+    onTv: (String?) -> Unit = {},
+    onFan: (String?) -> Unit = {},
     onClose: () -> Unit,
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
@@ -126,6 +131,13 @@ fun DebugOverlay(
             Text("Force a family:", 13)
             families.forEach { id -> Button(id) { onForce(id) } }
             Button("Forget") { onForce(null) }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(info.devices + ":", 13)
+            tvs.forEach { id -> Button(id) { onTv(id) } }
+            Button("No TV") { onTv(null) }
+            fans.forEach { id -> Button(id) { onFan(id) } }
+            Button("No fan") { onFan(null) }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Model: ${info.model}", 14)

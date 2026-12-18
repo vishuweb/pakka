@@ -68,12 +68,13 @@ class SetupTest {
             .joinToString("\n")
         assertTrue("Not an emergency service: call 112" in all)
         assertTrue("AC, TV and fan control works offline; only alerts need data" in all)
+        assertFalse("TV and fan control come later" in all, "A14 built them")
         assertTrue("only \"AC not responding\"" in all, "the alert says exactly what goes")
         assertTrue("6 am" in all)
         for (banned in listOf("first", "zero-touch", "most ACs", "always valid", "DPDP", "proves", "all offline", "obeyed", "record", "safe")) {
             assertFalse(all.contains(banned, ignoreCase = true), "\"$banned\" in the setup copy")
         }
-        for (window in listOf("button", "yes", "beep", "pairing", "power cut")) assertTrue(window in SetupCopy.MIC, "the mic text names the $window window")
+        for (window in listOf("button", "yes", "beep", "pairing", "power cut", "TV")) assertTrue(window in SetupCopy.MIC, "the mic text names the $window window")
         assertTrue(SetupCopy.ABOUT.any { "about 6 minutes" in it.english && "power-cut check" in it.english }, "C5: the restore window, and only after the check")
         assertTrue("stays off" in SetupCopy.DRILL.getValue(app.pakka.core.power.DrillCheck.Result.FAILED))
     }

@@ -16,6 +16,7 @@ import app.pakka.core.ir.Encoders
 import app.pakka.core.ir.IrPattern
 import app.pakka.core.ir.IrPort
 import app.pakka.core.ir.TxTiming
+import app.pakka.core.ir.fan.FanEncoder
 import app.pakka.core.model.AcState
 import app.pakka.core.model.CommandIntent
 import app.pakka.core.model.DisplayRead
@@ -46,6 +47,7 @@ import app.pakka.core.verify.RetryPolicy
 import app.pakka.core.verify.Verifier
 import app.pakka.core.verify.VerifyWindow
 import app.pakka.core.verify.expectedBeep
+import app.pakka.fan.FanController
 import app.pakka.pairing.PairedAc
 import app.pakka.pairing.PairedAcStore
 import app.pakka.pairing.PairingDriver
@@ -54,6 +56,8 @@ import app.pakka.speech.ListenResult
 import app.pakka.speech.Listener
 import app.pakka.tts.Voice
 import app.pakka.tts.VoiceLines
+import app.pakka.tv.TvController
+import app.pakka.tv.TvOutcome
 import app.pakka.ui.dock.DeviceGlyph
 import app.pakka.ui.dock.DockUiState
 import app.pakka.ui.dock.ReceiptView
@@ -115,6 +119,8 @@ class ActionRunner(
     private val paired: PairedAcStore? = null,
     private val nowNs: () -> Long = System::nanoTime,
     private val sendAlert: (suspend (PendingAlert) -> Boolean)? = null,
+    /** The room's sound over a mic window in dBFS, for the TV checks (FR-TV-2, -3); null with no mic. */
+    private val soundLevel: suspend (Long) -> Double? = { null },
 ) {
     private val requests = Channel<ActionRequest>(Channel.UNLIMITED)
 
@@ -137,6 +143,9 @@ class ActionRunner(
 
     /** The state power-cut recovery last resent; its Final confirms it. */
     private var restoring: AcState? = null
+
+    /** The fan speed last sent: "pankha chalao" sends it again (FR-FAN-1). */
+    private var fanLevel = FanController.DEFAULT_LEVEL
 
     /** The AC state last confirmed by a beep or the display, for power-cut recovery (C12's lastConfirmed). */
     fun confirmedAc(): AcState? = lastConfirmed
@@ -354,18 +363,33 @@ class ActionRunner(
         val steps = p.steps.filter {
             when (it) {
                 is Step.AcSet, is Step.AcOffAt -> h.ac != null
-                else -> false
+                is Step.TvPower, is Step.TvVolume, Step.TvFix -> h.tv != null
+                is Step.TvFav -> h.stb != null && h.favourites[it.slot] != null
+                is Step.FanSpeed, is Step.FanPower -> h.fan != null
             }
         }
         return if (steps.isEmpty()) null else p.copy(steps = steps)
     }
 
+    /** A TV or fan step's result: said only when the plan has no AC step (the AC's line ends a mixed plan). */
+    private sealed interface Other {
+        data class Tv(val step: Step, val outcome: TvOutcome) : Other
+
+        /** [level]: the speed sent, null for off. */
+        data class Fan(val level: Int?, val sent: Boolean) : Other
+    }
+
+    /** The steps in the plan's order (TV, fan, then the AC), each sent as it comes. */
     private suspend fun execute(plan: Plan, t: TraceLine) {
-        val enc = home().ac ?: return toIdle()
+        val h = home()
         var ac: Pair<Step.AcSet, OutcomeLevel?>? = null
         var offAt: Long? = null
+        var other: Other? = null
+        val acquire = { rate.tryAcquire(clock()).also { if (!it) t.rateLimited = true } }
+        val tv = TvController(acquire, transmit = { sendFrame(it, t) }, level = soundLevel)
+        val fan = FanController(acquire, transmit = { sendFrame(it, t) })
         for (s in plan.steps) when (s) {
-            is Step.AcSet -> {
+            is Step.AcSet -> h.ac?.let { enc ->
                 show(DockPhase.SENDING, DockUiState.Sending(if (s.target.power) DeviceGlyph.AC else DeviceGlyph.AC_OFF, s.target.tempC.takeIf { s.target.power }))
                 ac = s to send(enc, s, enc.encode(s.target), t)
             }
@@ -374,18 +398,108 @@ class ActionRunner(
                 scheduledOffMs = s.atEpochMs
                 offAt = s.atEpochMs
             }
-            else -> Unit
+            is Step.TvPower, is Step.TvVolume, is Step.TvFav, Step.TvFix -> {
+                show(DockPhase.SENDING, DockUiState.Sending(DeviceGlyph.TV, null))
+                val o = tvStep(s, h, tv)
+                (o as? TvOutcome.Sent)?.let { t.verify = it.level }
+                other = Other.Tv(s, o)
+            }
+            is Step.FanSpeed -> other = fanStep(s.level) { f -> fan.speed(f, s.level) }
+            is Step.FanPower -> other = fanStep(if (s.on) fanLevel else null) { f -> fan.power(f, s.on, fanLevel) }
         }
         val hour = offAt?.let { hourOf(it) }
         val result = ac
+        val done = other
         when {
             result == null && hour != null -> {
                 voice.say(VoiceLines.offAt(hour))
                 toIdle()
             }
+            result == null && done != null -> announceOther(done)
             result == null -> toIdle()
             else -> announce(result.first.target, result.second, hour, t)
         }
+    }
+
+    private suspend fun tvStep(s: Step, h: Home, c: TvController): TvOutcome {
+        val tv = h.tv ?: return TvOutcome.NotSent
+        return when (s) {
+            is Step.TvPower -> c.power(tv, s.on)
+            is Step.TvVolume -> c.volume(tv, s.up, s.steps)
+            is Step.TvFav -> {
+                val stb = h.stb ?: return TvOutcome.NotSent
+                c.favourite(stb, h.favourites[s.slot] ?: return TvOutcome.NotSent)
+            }
+            else -> c.rescue(tv)
+        }
+    }
+
+    /** [level]: the speed this sends, null for off; remembered once it went out. */
+    private suspend fun fanStep(level: Int?, send: suspend (FanEncoder) -> Boolean): Other {
+        val f = home().fan ?: return Other.Fan(level, sent = false)
+        show(DockPhase.SENDING, DockUiState.Sending(DeviceGlyph.FAN, null))
+        val sent = send(f)
+        if (sent && level != null) fanLevel = level
+        return Other.Fan(level, sent)
+    }
+
+    /** A TV-only or fan-only plan's result (V09, V10 and the A14 lines). Nothing sent: V04, as for the AC. */
+    private suspend fun announceOther(o: Other) {
+        when (o) {
+            is Other.Fan -> {
+                if (!o.sent) {
+                    voice.say(VoiceLines.v04())
+                    return toIdle()
+                }
+                showResult(DockUiState.SentUnconfirmed(DeviceGlyph.FAN, o.level))
+                voice.say(o.level?.let { VoiceLines.v09(it) } ?: VoiceLines.fanOff())
+            }
+            is Other.Tv -> when (val r = o.outcome) {
+                TvOutcome.NotSent -> {
+                    voice.say(VoiceLines.v04())
+                    toIdle()
+                }
+                is TvOutcome.NotNeeded -> {
+                    voice.say(
+                        when (r.soundOn) {
+                            true -> VoiceLines.v10(soundOn = true)
+                            false -> VoiceLines.tvNoSound()
+                            null -> VoiceLines.v04()
+                        },
+                    )
+                    toIdle()
+                }
+                is TvOutcome.Sent -> {
+                    val step = o.step
+                    if (r.level == OutcomeLevel.ACKNOWLEDGED) {
+                        showResult(DockUiState.Acknowledged(null, DeviceGlyph.TV))
+                        when (step) {
+                            is Step.TvPower -> voice.say(VoiceLines.v10(soundOn = step.on))
+                            Step.TvFix -> voice.say(VoiceLines.v10(soundOn = true))
+                            else -> Unit   // a volume change speaks for itself
+                        }
+                    } else {
+                        showResult(DockUiState.SentUnconfirmed(DeviceGlyph.TV, null))
+                        voice.say(
+                            when (step) {
+                                is Step.TvFav -> VoiceLines.channelSent(step.slot)
+                                Step.TvFix -> VoiceLines.tvNoSound()
+                                else -> VoiceLines.tvSent()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /** One TV or fan frame, its timing on the trace; false when it didn't go out. */
+    private suspend fun sendFrame(p: IrPattern, t: TraceLine): Boolean {
+        val tx = transmit(p) ?: return false
+        if (!tx.ok) return false
+        t.txStartMs += tx.startNs / 1_000_000
+        t.txEndMs += tx.endNs / 1_000_000
+        return true
     }
 
     private suspend fun announce(target: AcState, level: OutcomeLevel?, hour: Clip.Hour?, t: TraceLine) {

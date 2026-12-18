@@ -22,7 +22,7 @@ object ReadBack {
     val ALL_PHRASE_IDS: Set<String> = setOf(
         // read-back fragments (V03)
         "ac", "ac_band", "sone_wala", "mode_dry", "mode_fan", "band", "ghante_baad", "pankha", "pankha_band", "pankha_chalu",
-        "tv_band", "tv_chalu", "awaaz_zyada", "awaaz_kam", "channel", "haan_ho_to_button",
+        "tv_band", "tv_chalu", "awaaz_zyada", "awaaz_kam", "channel", "tv_theek", "haan_ho_to_button",
         // notes for something asked but left out (V26, V27)
         "sleep_nahi", "off_time_nahi",
         // clarify lines (V05, V23, V28-V30)
@@ -52,6 +52,7 @@ object ReadBack {
             is Step.TvPower -> out += phrase(if (s.on) "tv_chalu" else "tv_band")
             is Step.TvVolume -> out += phrase(if (s.up) "awaaz_zyada" else "awaaz_kam")
             is Step.TvFav -> { out += phrase("channel"); out += Clip.Num(s.slot) }
+            Step.TvFix -> out += phrase("tv_theek")
         }
         p.notes.forEach { out += phrase(it) }
         out += phrase("haan_ho_to_button")

@@ -12,6 +12,8 @@ import app.pakka.core.input.DockPhase
 import app.pakka.core.input.TapAction
 import app.pakka.core.ir.Encoders
 import app.pakka.core.ir.FakeIrPort
+import app.pakka.core.ir.fan.AtombergFan
+import app.pakka.core.ir.tv.LgTv
 import app.pakka.core.model.AcState
 import app.pakka.core.model.DisplayRead
 import app.pakka.core.night.NightPolicy
@@ -137,7 +139,12 @@ class ActionRunnerTest {
         planner: Planner? = null,
         sendAlert: (suspend (PendingAlert) -> Boolean)? = null,
         consented: Set<FaultType> = setOf(FaultType.AC_NOT_RESPONDING),
+        home: Home = Home(ac = lg),
+        levels: List<Double?> = emptyList(),
     ) {
+        /** TV sound levels (dBFS) for each mic window, in order; null once they run out (no mic). */
+        val levels = ArrayDeque(levels)
+        val windows = mutableListOf<Long>()
         val base = LocalDate.of(2026, 12, 18).atTime(at).atZone(zone).toInstant().toEpochMilli()
         val clock = { base + scope.testScheduler.currentTime }
         val port = FakeIrPort()
@@ -162,8 +169,9 @@ class ActionRunnerTest {
             scope = scope.backgroundScope, ir = port, voice = voice, listener = listener,
             grammar = IntentGrammar(Phrases.DEFAULT), planner = planner, beeps = beeps, display = display,
             alerts = alerts, trace = { trace += it }, night = NightPolicy(), clock = clock, zone = zone,
-            home = { Home(ac = lg) }, templates = { VirtualAc.TEMPLATES }, offTimer = offTimer,
+            home = { home }, templates = { VirtualAc.TEMPLATES }, offTimer = offTimer,
             io = StandardTestDispatcher(scope.testScheduler), sendAlert = sendAlert,
+            soundLevel = { ms -> windows += ms; delay(ms); this.levels.removeFirstOrNull() },
         )
         val listen = listener
 
@@ -187,6 +195,110 @@ class ActionRunnerTest {
     }
 
     private val four = Clip.Hour(4, DayPart.SUBAH)
+
+    // ---- A14: TV and fan ------------------------------------------------------------------------------------------
+
+    private val withTvAndFan = Home(ac = lg, tv = LgTv, fan = AtombergFan)
+
+    @Test
+    fun tvOffWithAYesSendsTheDiscreteOffAndTheSoundStoppingAcknowledgesIt() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Heard("tv band karo", ByteArray(0))), home = withTvAndFan, levels = listOf(-40.0, -75.0))
+        r.yesAfterReadBackStarts(this, 1_000)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(listOf(LgTv.power(false)), r.port.sent)
+        assertTrue(Clip.Phrase("tv_band") in r.voice.said[1], "${r.voice.said}")
+        assertTrue(DockUiState.Sending(DeviceGlyph.TV, null) in r.states, "${r.states}")
+        assertTrue(DockUiState.Acknowledged(null, DeviceGlyph.TV) in r.states, "${r.states}")
+        assertEquals(VoiceLines.v10(soundOn = false), r.voice.said.last())
+        assertTrue("\"verify\":\"ACKNOWLEDGED\"" in r.trace[0], r.trace[0])
+    }
+
+    @Test
+    fun withNoTvPairedTheTvIsLeftOutAndNothingIsSent() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Heard("tv band karo", ByteArray(0))))
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertTrue(r.port.sent.isEmpty())
+        assertEquals(listOf(Clip.Phrase("help_scope")), r.voice.said.last())
+        assertTrue(r.windows.isEmpty(), "no TV: the mic never opens for it")
+    }
+
+    @Test
+    fun aTvThatStaysQuietIsSentNotConfirmed() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Heard("tv chalao", ByteArray(0))), home = withTvAndFan, levels = listOf(-75.0, -75.0))
+        r.yesAfterReadBackStarts(this, 1_000)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(listOf(LgTv.power(true)), r.port.sent)
+        assertTrue(DockUiState.SentUnconfirmed(DeviceGlyph.TV, null) in r.states, "${r.states}")
+        assertEquals(VoiceLines.tvSent(), r.voice.said.last())
+    }
+
+    @Test
+    fun aFanSpeedSendsAtombergsCodeAndSaysV09() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Heard("pankha do pe", ByteArray(0))), home = withTvAndFan)
+        r.yesAfterReadBackStarts(this, 1_000)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(listOf(AtombergFan.speed(2)), r.port.sent)
+        assertTrue(DockUiState.SentUnconfirmed(DeviceGlyph.FAN, 2) in r.states, "${r.states}")
+        assertEquals(VoiceLines.v09(2), r.voice.said.last())
+        assertTrue(r.windows.isEmpty(), "a fan is checked by a learned beep only, never by TV sound")
+    }
+
+    @Test
+    fun fanOnSendsTheLastSpeedAndFanOffThePowerKey() = runTest {
+        val r = Rig(
+            this, LocalTime.of(15, 0),
+            FakeListener(*listOf("pankha char pe", "pankha band karo", "pankha chalao").map { ListenResult.Heard(it, ByteArray(0)) }.toTypedArray()),
+            home = withTvAndFan,
+        )
+        repeat(3) { i ->
+            r.yesAfterReadBackStarts(this, 1_000)
+            r.runner.submit(ActionRequest.Tap)
+            r.done(i + 1)
+        }
+        assertEquals(listOf(AtombergFan.speed(4), AtombergFan.power(), AtombergFan.speed(4)), r.port.sent)
+        assertEquals(VoiceLines.fanOff(), r.voice.said[r.voice.said.size - 4])
+    }
+
+    @Test
+    fun tvTheekKaroIsReadBackAndRunsTheRescueOnlyAfterTheYes() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Heard("tv theek karo", ByteArray(0))), home = withTvAndFan, levels = listOf(-75.0, -45.0))
+        r.yesAfterReadBackStarts(this, 1_000)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(Clip.Phrase("tv_theek"), r.voice.said[1].first())
+        assertEquals(listOf(LgTv.power(true)), r.port.sent)
+        assertEquals(VoiceLines.v10(soundOn = true), r.voice.said.last())
+
+        val no = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Heard("tv theek karo", ByteArray(0))), home = withTvAndFan, levels = listOf(-75.0, -45.0))
+        no.runner.submit(ActionRequest.Tap)
+        no.done(1)
+        assertTrue(no.port.sent.isEmpty() && no.windows.isEmpty(), "no yes: nothing sent, no sound check")
+    }
+
+    @Test
+    fun aRescueThatHearsNothingSaysSo() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Heard("tv theek karo", ByteArray(0))), home = withTvAndFan, levels = listOf(-75.0, -75.0, -75.0))
+        r.yesAfterReadBackStarts(this, 1_000)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(VoiceLines.tvNoSound(), r.voice.said.last())
+    }
+
+    @Test
+    fun theSleepRoutineSendsTvFanAndAcInOrderThenAnnouncesTheAc() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30), home = withTvAndFan, levels = listOf(-40.0, -75.0))
+        r.yesAfterReadBackStarts(this, 3_000)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(listOf(LgTv.power(false), AtombergFan.speed(2), comfortFrame), r.port.sent)
+        val readBack = r.voice.said[1]
+        assertTrue(readBack.indexOf(Clip.Phrase("tv_band")) < readBack.indexOf(Clip.Phrase("pankha")), "$readBack")
+        assertEquals(VoiceLines.v08(26, four), r.voice.said.last(), "the AC's line ends a mixed plan")
+    }
 
     private companion object {
         const val ASK_SUBMIT_MS = 52_000L   // the wait for a yes starts 4.3 s after the tap

@@ -13,6 +13,11 @@ class TvEncodersTest {
 
     /** ir_NEC_test.cpp, TestSendNEC.SendDataOnly: sendNEC(0xAA00FF55), exact µs. */
     @Test
+    fun lgAndSamsungHaveDiscretePowerCodes() {
+        TvEncoders.all.forEach { assertEquals(true, it.discretePower, it.id) }
+    }
+
+    @Test
     fun necGoldenTimings() {
         assertEquals(golden("nec_aa00ff55.txt"), Nec.frame(0xAA00FF55L))
     }

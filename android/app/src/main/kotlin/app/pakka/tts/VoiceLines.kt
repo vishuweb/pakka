@@ -33,6 +33,18 @@ object VoiceLines {
     fun v09(level: Int): List<Clip> = listOf(p("pankhe_ko"), Clip.Num(level), p("bheja_hai"))
     fun v10(soundOn: Boolean): List<Clip> = listOf(p(if (soundOn) "tv_awaaz_aa_rahi" else "tv_band_ho_gaya"))
 
+    /** A TV command sent but not confirmed by its sound: "TV ko bheja hai." (A14, for a Hindi speaker to confirm). */
+    fun tvSent(): List<Clip> = listOf(p("tv_ko"), p("bheja_hai"))
+
+    /** The TV still makes no sound: after the rescue, or a toggle not sent to a quiet TV. */
+    fun tvNoSound(): List<Clip> = listOf(p("tv_awaaz_nahi"))
+
+    /** A favourite sent to the set-top box: "Channel 2 bheja hai." */
+    fun channelSent(slot: Int): List<Clip> = listOf(p("channel"), Clip.Num(slot), p("bheja_hai"))
+
+    /** The fan's power key sent: "Pankhe ko band bheja hai." */
+    fun fanOff(): List<Clip> = listOf(p("pankhe_ko"), p("band"), p("bheja_hai"))
+
     fun v12(temp: Int, alert: Alert): List<Clip> =
         listOf(p("ac_ne_jawab_nahi"), p("do_baar_bheja"), p("remote_se"), Clip.Num(temp), p("kar_lijiye")) +
             when (alert) {

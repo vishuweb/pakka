@@ -139,6 +139,7 @@ internal class Draft(private val ctx: PlanContext) {
     var tvOn: Boolean? = null
     var tvUp: Boolean? = null
     var tvSlot: Int? = null
+    var tvFix = false
 
     /** Overrides the usual base (display read, then last confirmed, then COMFORT). */
     var base: AcState? = null
@@ -161,6 +162,7 @@ internal class Draft(private val ctx: PlanContext) {
         }
 
         val steps = ArrayList<Step>()
+        if (tvFix) steps += Step.TvFix
         tvOn?.let { steps += Step.TvPower(it) }
         tvSlot?.let { steps += Step.TvFav(it) }
         tvUp?.let { steps += Step.TvVolume(up = it) }

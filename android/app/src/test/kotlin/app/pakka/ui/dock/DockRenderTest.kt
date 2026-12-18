@@ -83,6 +83,15 @@ class DockRenderTest {
     }
 
     @Test
+    fun aTvHeardByItsSoundShowsTheTvAndNoDigit() {
+        val v = r(DockUiState.Acknowledged(null, DeviceGlyph.TV))
+        assertEquals(listOf(RailItem(DeviceGlyph.TV)), v.rail)
+        assertEquals(StateGlyph.SOUND_WAVE, v.state)
+        assertEquals(Centre.Empty, v.centre)
+        assertEquals("V10", v.voice)
+    }
+
+    @Test
     fun resultLevels() {
         val ack = r(DockUiState.Acknowledged(26))
         assertEquals(StateGlyph.SOUND_WAVE, ack.state)

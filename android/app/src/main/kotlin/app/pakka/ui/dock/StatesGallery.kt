@@ -52,6 +52,7 @@ object GalleryStates {
         Triple("Waiting for yes", DockUiState.WaitingYes(bedtime), false),
         Triple("Sending", DockUiState.Sending(DeviceGlyph.AC, 26), false),
         Triple("Acknowledged", DockUiState.Acknowledged(26), false),
+        Triple("TV heard by its sound", DockUiState.Acknowledged(null, DeviceGlyph.TV), false),
         Triple("Verified, night", DockUiState.Verified(26), true),
         Triple("Sent, not confirmed (fan)", DockUiState.SentUnconfirmed(DeviceGlyph.FAN, 2), false),
         Triple("Failed after retry", DockUiState.Failed(DeviceGlyph.AC), false),

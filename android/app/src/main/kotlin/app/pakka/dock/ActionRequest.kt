@@ -2,6 +2,7 @@ package app.pakka.dock
 
 import app.pakka.core.audio.dsp.BeepTemplate
 import app.pakka.core.ir.AcEncoder
+import app.pakka.core.ir.fan.FanEncoder
 import app.pakka.core.ir.tv.TvEncoder
 import app.pakka.core.model.DisplayRead
 import app.pakka.core.nlu.ToolCall
@@ -77,7 +78,16 @@ interface OffTimer {
 }
 
 /**
- * The devices paired at setup. TV and fan steps wait for A14; until then they are left out of plans. [acCopies]: 2
- * after a 3–4/5 placement check (FR-PAIR-9). [forced]: the AC family was picked by hand, not paired.
+ * The devices set up at setup; a step for a device that isn't here is left out of the plan. [acCopies]: 2 after a
+ * 3–4/5 placement check (FR-PAIR-9). [forced]: the AC family was picked by hand, not paired. [stb]: the set-top box
+ * the [favourites] (slot 1–5 to channel digits) are sent to.
  */
-data class Home(val ac: AcEncoder?, val tv: TvEncoder? = null, val acCopies: Int = 1, val forced: Boolean = false)
+data class Home(
+    val ac: AcEncoder?,
+    val tv: TvEncoder? = null,
+    val acCopies: Int = 1,
+    val forced: Boolean = false,
+    val stb: TvEncoder? = null,
+    val fan: FanEncoder? = null,
+    val favourites: Map<Int, String> = emptyMap(),
+)

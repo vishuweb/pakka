@@ -10,6 +10,9 @@ sealed interface Step {
 
     data class FanPower(val on: Boolean) : Step
 
+    /** FR-TV-5, "TV theek karo": the rescue routine, each step only while the TV makes no sound. */
+    data object TvFix : Step
+
     /** Target state, sound-checked before any toggle (FR-TV-2). */
     data class TvPower(val on: Boolean) : Step
 

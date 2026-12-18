@@ -44,6 +44,8 @@ import app.pakka.camera.DisplayCamera
 import app.pakka.camera.settings
 import app.pakka.core.input.TapGate
 import app.pakka.core.ir.Encoders
+import app.pakka.core.ir.fan.FanEncoders
+import app.pakka.core.ir.tv.TvEncoders
 import app.pakka.demo.VirtualAc
 import app.pakka.eval.IrBench
 import app.pakka.eval.IrBenchScreen
@@ -270,6 +272,10 @@ class DockActivity : ComponentActivity() {
                     revisions = ModelPins.ALL.map { it.revision.take(7) },
                     onDownload = { i -> container.downloadModel(ModelPins.ALL[i]); refresh() },
                     families = FORCEABLE,
+                    tvs = TvEncoders.all.map { it.id },
+                    fans = FanEncoders.all.map { it.id },
+                    onTv = { container.devices.setTv(it); refresh() },
+                    onFan = { container.devices.setFan(it); refresh() },
                     onRefresh = refresh,
                     onClose = { overlay = false },
                 )
@@ -309,6 +315,7 @@ class DockActivity : ComponentActivity() {
     }
 
     private fun debugInfo() = DebugInfo(
+        devices = "TV ${container.devices.tv() ?: "none"} · fan ${container.devices.fan() ?: "none"}",
         thermalHeadroom = getSystemService(PowerManager::class.java)?.getThermalHeadroom(10),
         demoActive = container.demoMode,
         demoSwitchedOn = container.demoSwitchedOn,

@@ -72,6 +72,13 @@ class ReadBackTest {
         assertEquals(listOf(Clip.Phrase("samajh_nahi")), ReadBack.forClarify(ClarifyReason.VALUE))
         assertEquals(listOf(Clip.Phrase("temp_range")), ReadBack.forClarify(ClarifyReason.OUT_OF_RANGE))
         assertEquals(listOf(Clip.Phrase("help_scope")), ReadBack.forClarify(ClarifyReason.NOT_SUPPORTED))
+    }
+
+    @Test
+    fun theTvRescueReadsBackAsItsOwnFragment() {
+        val p = Plan(listOf(Step.TvFix), PlanSource.GRAMMAR)
+        assertEquals(listOf(Clip.Phrase("tv_theek"), Clip.Phrase("haan_ho_to_button")), ReadBack.forPlan(p, Contexts.at(15, 0)))
+        assertTrue("tv_theek" in ReadBack.ALL_PHRASE_IDS)
         assertEquals(listOf(Clip.Phrase("samajh_nahi")), ReadBack.forClarify(ClarifyReason.HEARD_NOTHING))
         assertEquals(listOf(Clip.Phrase("off_time_range")),
             ReadBack.forClarify(Validation.Clarify(ClarifyReason.OUT_OF_RANGE, "off_time_range")))

@@ -124,8 +124,11 @@ class PlanBuilderTest {
         assertEquals(PlanSource.ROUTINE, (PlanBuilder.fromIntent(m(CommandIntent.ROUTINE_SLEEP), Contexts.at(22, 40)) as Validation.Ok).plan.source)
     }
 
+    @Test fun `the TV rescue is a plan, so it is read back and needs the yes`() =
+        assertEquals(listOf(Step.TvFix), (PlanBuilder.fromIntent(m(CommandIntent.TV_FIX), Contexts.at(15, 0)) as Validation.Ok).plan.steps)
+
     @Test fun `intents the dock handles never become plans`() =
-        listOf(CommandIntent.YES, CommandIntent.NO, CommandIntent.REPEAT, CommandIntent.HELP, CommandIntent.AC_STATUS, CommandIntent.TV_FIX)
+        listOf(CommandIntent.YES, CommandIntent.NO, CommandIntent.REPEAT, CommandIntent.HELP, CommandIntent.AC_STATUS)
             .forEach { assertEquals(Validation.Clarify(ClarifyReason.NOT_SUPPORTED), PlanBuilder.fromIntent(m(it), Contexts.at(15, 0)), it.name) }
 
     @Test fun `a slot missing from a match is a value problem`() =

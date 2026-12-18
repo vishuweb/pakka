@@ -51,7 +51,8 @@ fun render(s: DockUiState, night: Boolean, zone: ZoneId): DockView = when (s) {
     is DockUiState.ReadBack -> DockView(railFor(s.plan, zone), null, centreFor(s.plan), false, null)
     is DockUiState.WaitingYes -> DockView(railFor(s.plan, zone), StateGlyph.BUTTON_RING, centreFor(s.plan), false, null)
     is DockUiState.Sending -> DockView(listOf(RailItem(s.device)), StateGlyph.IR_ARCS, digits(s.target, idle = true), false, null)
-    is DockUiState.Acknowledged -> result(DeviceGlyph.AC, StateGlyph.SOUND_WAVE, Centre.Digits(s.value, false), "V08")
+    is DockUiState.Acknowledged ->
+        result(s.device, StateGlyph.SOUND_WAVE, digits(s.value, idle = false), if (s.device == DeviceGlyph.TV) "V10" else "V08")
     is DockUiState.Verified -> result(DeviceGlyph.AC, StateGlyph.DISPLAY_TICK, Centre.Digits(s.value, false), "V07")
     is DockUiState.SentUnconfirmed -> result(
         s.device,
@@ -77,7 +78,7 @@ private fun railFor(p: Plan, zone: ZoneId): List<RailItem> {
     var offHour: Int? = null
     for (step in p.steps) when (step) {
         is Step.TvPower -> items += RailItem(DeviceGlyph.TV, off = !step.on)
-        is Step.TvVolume, is Step.TvFav -> items += RailItem(DeviceGlyph.TV)
+        is Step.TvVolume, is Step.TvFav, Step.TvFix -> items += RailItem(DeviceGlyph.TV)
         is Step.FanSpeed -> items += RailItem(DeviceGlyph.FAN, pips = step.level)
         is Step.FanPower -> items += RailItem(DeviceGlyph.FAN, off = !step.on)
         is Step.AcSet -> items += if (step.target.power) RailItem(DeviceGlyph.AC, moon = step.target.sleep) else RailItem(DeviceGlyph.AC_OFF)

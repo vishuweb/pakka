@@ -11,7 +11,7 @@ enum class Routine { SLEEP, WAKE }
 
 /** Turns a fixed-phrase match or a routine into a plan, under the same limits as model output. */
 object PlanBuilder {
-    /** YES, NO, REPEAT, HELP, AC_STATUS and TV_FIX are handled by the dock and never become plans. */
+    /** YES, NO, REPEAT, HELP and AC_STATUS are handled by the dock and never become plans. */
     fun fromIntent(m: Understood.Matched, ctx: PlanContext): Validation {
         val d = Draft(ctx)
         fun slot(name: String): Int? = m.slots[name]
@@ -40,7 +40,8 @@ object PlanBuilder {
             CommandIntent.TV_VOL_UP -> d.tvUp = true
             CommandIntent.TV_VOL_DOWN -> d.tvUp = false
             CommandIntent.TV_FAV -> d.tvSlot = slot("slot") ?: return missing
-            CommandIntent.AC_STATUS, CommandIntent.TV_FIX, CommandIntent.YES, CommandIntent.NO,
+            CommandIntent.TV_FIX -> d.tvFix = true
+            CommandIntent.AC_STATUS, CommandIntent.YES, CommandIntent.NO,
             CommandIntent.REPEAT, CommandIntent.HELP -> return Validation.Clarify(ClarifyReason.NOT_SUPPORTED)
         }
         return d.build(PlanSource.GRAMMAR)

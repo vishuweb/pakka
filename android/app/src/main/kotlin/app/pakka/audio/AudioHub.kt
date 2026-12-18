@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Why the mic is open; every window is one of the FR-PRIV-2 windows. */
-enum class MicPurpose { LISTEN, YES, VERIFY, PAIRING, POWER_RESTORE, CALIBRATION }
+enum class MicPurpose { LISTEN, YES, VERIFY, PAIRING, POWER_RESTORE, CALIBRATION, TV_SOUND }
 
 /** One microphone stream. [read] returns the next frame, or null when the stream has ended. */
 interface Recorder {

@@ -23,9 +23,12 @@ import app.pakka.camera.PrefsCropStore
 import app.pakka.core.alerts.AlertQueue
 import app.pakka.core.alerts.FaultType
 import app.pakka.core.audio.dsp.BeepTemplate
+import app.pakka.core.audio.dsp.LevelMeter
 import app.pakka.core.audio.dsp.ToneOnsetDetector
 import app.pakka.core.ir.Encoders
 import app.pakka.core.ir.IrPort
+import app.pakka.core.ir.fan.FanEncoders
+import app.pakka.core.ir.tv.TvEncoders
 import app.pakka.core.night.NightPolicy
 import app.pakka.core.nlu.IntentGrammar
 import app.pakka.core.nlu.Phrases
@@ -75,11 +78,15 @@ import app.pakka.trace.FileTraceWriter
 import app.pakka.tts.ClipRegistry
 import app.pakka.tts.Speaker
 import app.pakka.tts.VoiceLines
+import app.pakka.tv.DevicesStore
+import app.pakka.tv.PrefsDevicesStore
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -148,6 +155,9 @@ class AppContainer(val context: Context) {
     val demoMode: Boolean by lazy { DemoMode.on(hasIrEmitter, demoSwitchedOn) }
 
     val pairedStore: PairedAcStore by lazy { PrefsPairedAcStore(context) }
+
+    /** The TV and fan (A14); picked in the debug overlay until the setup wizard's step 8. */
+    val devices: DevicesStore by lazy { PrefsDevicesStore(context) }
 
     val virtualAc: VirtualAc by lazy {
         VirtualAc(Encoders.byId(VirtualAc.DEFAULT_FAMILY), appScope, clock = System::nanoTime, play = ToneBeeper::play).also { ac ->
@@ -238,7 +248,34 @@ class AppContainer(val context: Context) {
     private fun home(): Home {
         val p = pairedStore.load()
         val id = p?.id ?: if (demoMode) VirtualAc.DEFAULT_FAMILY else null
-        return Home(ac = id?.let { runCatching { Encoders.byId(it) }.getOrNull() }, acCopies = p?.copies ?: 1, forced = p?.forced == true)
+        return Home(
+            ac = id?.let { runCatching { Encoders.byId(it) }.getOrNull() },
+            acCopies = p?.copies ?: 1,
+            forced = p?.forced == true,
+            tv = devices.tv()?.let { runCatching { TvEncoders.byId(it) }.getOrNull() },
+            fan = devices.fan()?.let { runCatching { FanEncoders.byId(it) }.getOrNull() },
+        )
+    }
+
+    /**
+     * FR-TV-2 and -3: the room's level over [ms] in dBFS. Null in demo mode (the virtual AC has no TV) or when the mic
+     * gave nothing, so no toggle is sent blind.
+     */
+    private suspend fun tvSound(ms: Long): Double? {
+        if (demoMode) return null
+        return try {
+            hub.window(ms, MicPurpose.TV_SOUND) { frames ->
+                val m = LevelMeter()
+                var any = false
+                frames.collect { m.feed(it); any = true }
+                if (any) m.dbfs() else null
+            }.also { Log.i("Tv", "sound over $ms ms: ${it?.let { db -> "%.1f dBFS".format(Locale.ROOT, db) } ?: "no frames"}") }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("Tv", "no sound check", e)
+            null
+        }
     }
 
     /** The AC display (A11): read only once a crop is set up; the dock activity attaches the camera. */
@@ -451,6 +488,7 @@ class AppContainer(val context: Context) {
             pairing = pairing,
             paired = pairedStore,
             sendAlert = { alertSender.trySend(it) },
+            soundLevel = ::tvSound,
         )
     }
 

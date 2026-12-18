@@ -82,7 +82,7 @@ class SetupFlow(private val micGranted: () -> Boolean, from: SetupStep = SetupSt
 /** One line of the consent screen: what the child reads, and the Hinglish line to read out to the parent. */
 data class ConsentLine(val english: String, val hinglish: String)
 
-/** The setup copy for this build (UI-UX §5.3, C1–C4 and C7, without what Round 2 hasn't built: power-cut listening, chup). */
+/** The setup copy for this build (UI-UX §5.3, C1–C5 and C7, without what Round 2 hasn't built: chup). */
 object SetupCopy {
     val ABOUT = listOf(
         ConsentLine(
@@ -112,7 +112,8 @@ object SetupCopy {
             "Agar AC nahi chala aur aap haan kahein, to {naam} ko sirf itna jayega: \"AC jawab nahi de raha\". Raat ki khabar subah 6 baje jaati hai.",
         ),
         ConsentLine(
-            "AC, TV and fan control works offline; only alerts need data. This build runs the AC; TV and fan control come later.",
+            "AC, TV and fan control works offline; only alerts need data. This build runs the AC, and an LG or Samsung TV and an " +
+                "Atomberg fan once they are picked in the debug screen; the set-top box comes later.",
             "AC, TV aur pankha bina internet chalte hain; sirf khabar bhejne mein data lagta hai.",
         ),
         ConsentLine(
@@ -123,7 +124,8 @@ object SetupCopy {
 
     val MIC =
         "Pakka needs the microphone. It opens only: for a few seconds after the button or a tap on the screen (to hear the request), " +
-            "for a few seconds after each AC command (to hear the AC's beep), during pairing, and for up to about 6 minutes after a " +
+            "for a few seconds after each AC command (to hear the AC's beep), for a few seconds around each TV command (to hear " +
+            "whether the TV's sound changed), during pairing, and for up to about 6 minutes after a " +
             "power cut (only if the power-cut check passed). The yes is always a press, never a word. " +
             "Each time is counted on the dock's receipt. Sound is used on this phone only; nothing is saved or sent. " +
             "Without it, Pakka can still ask and send by button presses, but can't hear requests or check by beep."

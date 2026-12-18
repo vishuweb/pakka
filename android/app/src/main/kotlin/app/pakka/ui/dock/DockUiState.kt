@@ -21,7 +21,8 @@ sealed interface DockUiState {
 
     data class Sending(val device: DeviceGlyph, val target: Int?) : DockUiState
 
-    data class Acknowledged(val value: Int) : DockUiState
+    /** Heard by its beep (the AC), or by its sound changing (the TV, FR-TV-3, with no digit). */
+    data class Acknowledged(val value: Int?, val device: DeviceGlyph = DeviceGlyph.AC) : DockUiState
 
     data class Verified(val value: Int) : DockUiState
 

@@ -10,6 +10,9 @@ interface TvEncoder {
     /** [on] = true or false sends a discrete code; null sends the power toggle. */
     fun power(on: Boolean?): IrPattern
 
+    /** True when [power] has real on and off codes; otherwise only the toggle exists and FR-TV-2 applies. */
+    val discretePower: Boolean
+
     fun key(k: TvKey): IrPattern
 }
 
@@ -30,6 +33,8 @@ internal class CommandTable(
     init {
         require(keys.keys == TvKey.entries.toSet()) { "$id: every key needs a command" }
     }
+
+    override val discretePower: Boolean get() = true
 
     override fun power(on: Boolean?): IrPattern = send(
         when (on) {
