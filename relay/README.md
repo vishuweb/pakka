@@ -55,7 +55,7 @@ You need a Cloudflare account and a Telegram bot made with @BotFather.
 7. `node scripts/smoke.mjs https://<worker-host>`. It registers a home, posts an alert, resolves it, deletes the home, and prints PASS or FAIL for each step.
 8. In the app, open Alerts, enter `https://<worker-host>` and the bot's name, and press Register. The child scans the QR and presses Start in Telegram.
 
-Without `TG_TOKEN`, Telegram is off and only ntfy is used. Setting `NTFY` to an empty string in `wrangler.toml` turns ntfy off.
+`NTFY` is empty in `wrangler.toml`, so ntfy is off on Workers: on 19 Dec, calls from the Worker to ntfy.sh timed out, which failed every alert for a home with no Telegram chat. With ntfy off, such an alert still shows on the status page. Hall mode still uses ntfy when the laptop has internet.
 
 ## Hall mode (laptop)
 

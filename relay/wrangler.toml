@@ -2,11 +2,12 @@ name = "pakka-relay"
 main = "src/worker.ts"
 compatibility_date = "2026-12-01"
 
+# ntfy is off here: calls from Workers to ntfy.sh time out (19 Dec). Telegram and the status page carry alerts.
 [vars]
-NTFY = "https://ntfy.sh"
+NTFY = ""
 
 # Create with `npx wrangler d1 create pakka-relay` and paste the id it prints.
 [[d1_databases]]
 binding = "DB"
 database_name = "pakka-relay"
-database_id = "paste-the-d1-id-here"
+database_id = "ad12e119-e020-4fb6-8dcb-d2cc23b764d2"
