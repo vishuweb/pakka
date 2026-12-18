@@ -14,11 +14,9 @@
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
-    "hono": "4.13.27"
-  },
-  "optionalDependencies": {
     "@hono/node-server": "1.19.20",
-    "better-sqlite3": "13.2.0"
+    "better-sqlite3": "13.2.0",
+    "hono": "4.13.27"
   },
   "devDependencies": {
     "@types/better-sqlite3": "9.6.0",
