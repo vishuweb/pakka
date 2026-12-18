@@ -2,9 +2,9 @@
 // child's phone opens the status page on the same Wi-Fi. ntfy is used only if the internet is reachable.
 // Run with `npm run hall`. PORT, PAKKA_DB and PAKKA_OFFLINE=1 change the defaults.
 import { serve } from '@hono/node-server';
-import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { createApp } from './app.ts';
 import { NullNotifier } from './notifier.ts';
 import { NTFY_BASE, NtfyNotifier } from './ntfy.ts';
@@ -12,8 +12,8 @@ import { nodeSql } from './sqlite-node.ts';
 import { SqlStore } from './store-sql.ts';
 
 const port = Number(process.env.PORT ?? 8787);
-const db = new Database(process.env.PAKKA_DB ?? 'hall.db');
-db.pragma('journal_mode = WAL');
+const db = new DatabaseSync(process.env.PAKKA_DB ?? 'hall.db');
+db.exec('PRAGMA journal_mode = WAL');
 db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
 
 async function internet(): Promise<boolean> {
