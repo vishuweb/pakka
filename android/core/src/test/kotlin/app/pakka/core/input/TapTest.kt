@@ -33,19 +33,20 @@ class TapTest {
         assertTrue(g.accept(1_500))   // exactly 1.5 s after the accepted one
     }
 
-    @Test fun `silence after a read-back is a no, a tap inside 6 s is a yes`() {
-        assertEquals(false, ConfirmWindow(0).answer(null, 6_001))
-        assertEquals(true, ConfirmWindow(0).answer(5_900, 5_950))
-        assertNull(ConfirmWindow(0).answer(null, 5_999))
-        assertNull(ConfirmWindow(0).answer(null, 6_000))
-        assertEquals(true, ConfirmWindow(1_000).answer(7_000, 7_000))
-        assertEquals(false, ConfirmWindow(1_000).answer(7_001, 7_001))   // too late
+    @Test fun `silence after a read-back is a no, a tap inside 10 s is a yes`() {
+        // 10 s from the end of the read-back (owner, 19 Dec: a press during the read-back no longer counts, D2)
+        assertEquals(false, ConfirmWindow(0).answer(null, 10_001))
+        assertEquals(true, ConfirmWindow(0).answer(9_900, 9_950))
+        assertNull(ConfirmWindow(0).answer(null, 9_999))
+        assertNull(ConfirmWindow(0).answer(null, 10_000))
+        assertEquals(true, ConfirmWindow(1_000).answer(11_000, 11_000))
+        assertEquals(false, ConfirmWindow(1_000).answer(11_001, 11_001))   // too late
     }
 
     /** D2: the window opens when the read-back ends; a stamp from before that is never a yes. */
     @Test fun `a tap from before the window opened is not a yes`() {
         assertNull(ConfirmWindow(10_000).answer(8_000, 9_000))
-        assertEquals(false, ConfirmWindow(10_000).answer(8_000, 16_001))
+        assertEquals(false, ConfirmWindow(10_000).answer(8_000, 20_001))
     }
 
     /** D2: FR-IN-2's gate still counts from the last accepted tap; a yes also needs 1.5 s since any tap, even an ignored one. */

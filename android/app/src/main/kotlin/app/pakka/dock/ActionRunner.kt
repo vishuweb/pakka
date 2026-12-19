@@ -245,13 +245,17 @@ class ActionRunner(
         }
     }
 
+    /** This request started the display camera; asking for a yes keeps it ready (it stops 15 s after a prepare). */
+    private var cameraThisRequest = false
+
     private suspend fun run(r: ActionRequest) {
         // A held result's timer is not stopped here: it only ever returns its own result to idle (showResult), so a
         // request that changes nothing on screen, such as a restore log line, can't leave the result up for good.
         currentReceipt = Receipt()
         val t = TraceLine(clock())
         // The camera settles while the parent speaks; with nothing set up a press opens neither the mic nor the camera (D9).
-        if ((r == ActionRequest.Tap && !nothingSetUp()) || r == ActionRequest.OffTime) display?.prepare()
+        cameraThisRequest = (r == ActionRequest.Tap && !nothingSetUp()) || r == ActionRequest.OffTime
+        if (cameraThisRequest) display?.prepare()
         try {
             when (r) {
                 ActionRequest.Tap -> tap(t)
@@ -395,10 +399,14 @@ class ActionRunner(
         voice.say(readBack)
         val window = ConfirmWindow(elapsedMs())
         show(DockPhase.ASKING, DockUiState.WaitingYes(plan))
+        if (cameraThisRequest) display?.prepare()   // a yes late in the 10 s window still finds the camera settled
         withTimeoutOrNull((window.deadlineMs - elapsedMs()).coerceAtLeast(0) + 1) { yesAt.first { it != null } }
         val yes = window.answer(yesAt.value, elapsedMs()) == true
         t.confirm = yes
         if (!yes) {
+            // The window has closed: stop asking before "nahi kiya" plays, so a late press is ignored, not half a yes.
+            // The pill goes too, so nothing on screen says a press would still count.
+            show(DockPhase.READBACK, DockUiState.ReadBack(plan))
             if (!isNight()) voice.say(VoiceLines.v04())
             toIdle()
             return

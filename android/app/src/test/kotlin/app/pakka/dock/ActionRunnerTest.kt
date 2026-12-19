@@ -1,5 +1,7 @@
 package app.pakka.dock
 
+import kotlin.test.assertNotEquals
+import app.pakka.core.input.TapMeaning
 import app.pakka.core.alerts.AlertQueue
 import app.pakka.core.alerts.Consent
 import app.pakka.core.alerts.FaultType
@@ -124,8 +126,10 @@ class ActionRunnerTest {
         var preparedBeforeSend: Boolean? = null
         var use = FrameUse.NONE
         var finishes = 0
+        var onPrepare: () -> Unit = {}
         override fun prepare() {
             if (preparedBeforeSend == null) preparedBeforeSend = port?.sent?.isEmpty() ?: true
+            onPrepare()
         }
         override suspend fun read(notBeforeNs: Long): DisplayRead? = value
         override fun finish(): FrameUse {
@@ -451,6 +455,21 @@ class ActionRunnerTest {
         assertTrue(DockUiState.Verified(26) in r.states)
     }
 
+    /** The camera stops 15 s after its last prepare(); a yes late in the 10 s window must still find it running. */
+    @Test
+    fun theCameraIsKeptReadyWhenTheDockStartsAsking() = runTest {
+        val d = FakeDisplay(DisplayRead.Value(26, 0.8f))
+        val r = Rig(this, LocalTime.of(21, 30), display = d)
+        d.port = r.port
+        val phases = mutableListOf<DockPhase>()
+        d.onPrepare = { phases += r.runner.phase.value }
+        r.yesAfterAsking(this, ms = 9_500)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertTrue(DockPhase.ASKING in phases, "prepared again when asking: $phases")
+        assertTrue(DockUiState.Verified(26) in r.states)
+    }
+
     @Test
     fun theDisplayReadingTheTargetGivesVerified() = runTest {
         val r = Rig(this, LocalTime.of(21, 30), display = FakeDisplay(DisplayRead.Value(26, 0.8f)))
@@ -463,7 +482,7 @@ class ActionRunnerTest {
     }
 
     @Test
-    fun noYesWithin6SecondsSendsNothing() = runTest {
+    fun noYesWithin10SecondsSendsNothing() = runTest {
         val r = Rig(this, LocalTime.of(21, 30))
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
@@ -478,7 +497,7 @@ class ActionRunnerTest {
         val r = Rig(this, LocalTime.of(21, 30))
         launch {
             r.runner.phase.first { it == DockPhase.ASKING }
-            delay(6_200)
+            delay(10_200)
             r.runner.taps.emit(TapAction.YES)
         }
         r.runner.submit(ActionRequest.Tap)
@@ -486,12 +505,34 @@ class ActionRunnerTest {
         assertEquals(emptyList(), r.port.sent)
     }
 
+    /**
+     * Once the window has closed the dock no longer asks, so a press while "nahi kiya" plays is not read as a yes
+     * (the phone log showed one logged as YES and then dropped, 19 Dec).
+     */
+    @Test
+    fun aPressAfterTheWindowWhileNothingChangedIsSaidIsNotAYes() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30))
+        var phaseThen: DockPhase? = null
+        launch {
+            r.runner.phase.first { it == DockPhase.ASKING }
+            delay(10_100)
+            phaseThen = r.runner.phase.value
+        }
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(VoiceLines.v04(), r.voice.said.last())
+        assertNotEquals(DockPhase.ASKING, phaseThen, "still asking after the window closed")
+        assertTrue(r.states.any { it is DockUiState.ReadBack } && r.states.last { it is DockUiState.ReadBack || it is DockUiState.WaitingYes } is DockUiState.ReadBack,
+            "the yes pill leaves when the window closes: ${r.states}")
+        assertEquals(TapAction.IGNORE, TapMeaning.of(phaseThen!!))
+    }
+
     @Test
     fun aYesAfterTheReadBackEndsInsideTheWindowSends() = runTest {
         val r = Rig(this, LocalTime.of(21, 30))
         launch {
             r.runner.phase.first { it == DockPhase.ASKING }
-            delay(5_500)
+            delay(9_500)
             r.runner.taps.emit(TapAction.YES)
         }
         r.runner.submit(ActionRequest.Tap)
@@ -909,7 +950,8 @@ class ActionRunnerTest {
         r.done(1)
         val after = r.states.dropWhile { it !is DockUiState.WaitingYes }
         assertTrue(after.first() is DockUiState.WaitingYes, "$after")
-        assertEquals(listOf(DockUiState.IdleNight(null, acOff = false)), after.drop(1), "the screen stays until the action ends")
+        assertTrue(after[1] is DockUiState.ReadBack, "the yes pill leaves when the window closes: $after")
+        assertEquals(listOf(DockUiState.IdleNight(null, acOff = false)), after.drop(2), "the screen stays until the action ends")
         assertEquals(emptyList(), r.port.sent)
     }
 

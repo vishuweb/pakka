@@ -2,9 +2,10 @@ package app.pakka.core.input
 
 /**
  * The yes window after a read-back or question (FR-NLU-5, D-07): a yes tap by [lengthMs] after [openedAtMs]
- * (the end of the read-back) runs the plan; silence until then cancels quietly.
+ * (the end of the read-back) runs the plan; silence until then cancels quietly. 10 s (owner, 19 Dec): a press during
+ * the read-back no longer counts (D2), so the window starts later than it used to and needs the extra time.
  */
-class ConfirmWindow(val openedAtMs: Long, val lengthMs: Long = 6_000) {
+class ConfirmWindow(val openedAtMs: Long, val lengthMs: Long = 10_000) {
     val deadlineMs: Long get() = openedAtMs + lengthMs
 
     /**
