@@ -2,10 +2,13 @@ package app.pakka.ui.settings
 
 import android.os.SystemClock
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,13 +38,17 @@ data class SettingsView(
     val night: String,
     val version: String,
     val developer: Boolean,
+    /** D11: the dock's "Sone ka time" tile: on or off, the row's status, and what it does. */
+    val bedtimeOn: Boolean = false,
+    val bedtime: String = "Off",
+    val bedtimeDetail: String? = null,
 )
 
 /**
  * O1: the family's Settings, opened from the dock. One plain list in the Google Settings style: each row has an icon,
  * its name and what it is set to now, and a chevron when it opens a screen. Night is information only. Seven quick
  * taps on Version turn on the Developer row in a release build ([DevUnlock]); debug and eval builds always show it.
- * Neutral colours only: no green, no tick.
+ * The bedtime button (D11) is a switch: [onBedtime] gets the new value. Neutral colours only: no green, no tick.
  */
 @Composable
 fun SettingsScreen(
@@ -55,6 +62,7 @@ fun SettingsScreen(
     onUnlock: () -> Unit,
     onClose: () -> Unit,
     now: () -> Long = SystemClock::uptimeMillis,
+    onBedtime: (Boolean) -> Unit = {},
 ) {
     PakkaScreen(SettingsCopy.TITLE, onBack = onClose, spacing = 0.dp) {
         SettingsRow(PakkaIcons.AcUnit, SettingsCopy.AC, view.ac, onAc)
@@ -62,6 +70,7 @@ fun SettingsScreen(
         SettingsRow(PakkaIcons.Visibility, SettingsCopy.DISPLAY, view.display, onDisplay)
         SettingsRow(PakkaIcons.PowerSettingsNew, SettingsCopy.POWER_CUT, view.powerCut, onPowerCut)
         SettingsRow(PakkaIcons.Bedtime, SettingsCopy.NIGHT, view.night, onClick = null)
+        SwitchRow(PakkaIcons.Bedtime, SettingsCopy.BEDTIME, view.bedtime, view.bedtimeDetail, view.bedtimeOn, onBedtime)
         // Not a page to come back from: the setup steps take over until they finish.
         SettingsRow(PakkaIcons.RestartAlt, SettingsCopy.SETUP_AGAIN, SettingsCopy.SETUP_AGAIN_NOTE, onSetupAgain, chevron = false)
         if (view.developer) SettingsRow(PakkaIcons.Code, SettingsCopy.DEVELOPER, SettingsCopy.DEVELOPER_NOTE, onDeveloper)
@@ -102,6 +111,27 @@ private fun SettingsRow(icon: ImageVector, title: String, status: String?, onCli
     )
 }
 
+/**
+ * A row with a switch: the whole row toggles it, and TalkBack reads it as one switch with its title, status and
+ * detail ("Bedtime button, Off, switch, off").
+ */
+@Composable
+private fun SwitchRow(icon: ImageVector, title: String, status: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    ListItem(
+        headlineContent = { Text(title) },
+        modifier = Modifier.clip(MaterialTheme.shapes.large).toggleable(checked, role = Role.Switch, onValueChange = onChange),
+        supportingContent = {
+            Column {
+                Text(status)
+                if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        leadingContent = { Icon(icon, contentDescription = null) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
+}
+
 @Preview(widthDp = 380, heightDp = 800)
 @Composable
 private fun SettingsPreview() {
@@ -110,6 +140,8 @@ private fun SettingsPreview() {
             SettingsView(
                 ac = "Voltas, checked by beep", alerts = "Waiting for Maa's Haan", display = "On (showed 26)",
                 powerCut = "Passed", night = "10 pm to 6 am", version = "0.1.0", developer = true,
+                bedtimeOn = true, bedtime = "On · 8 pm to 10 pm",
+                bedtimeDetail = SettingsCopy.bedtimeDetail(java.time.LocalTime.of(20, 0), java.time.LocalTime.of(22, 0)),
             ),
             onAc = {}, onAlerts = {}, onDisplay = {}, onPowerCut = {}, onSetupAgain = {}, onDeveloper = {}, onUnlock = {}, onClose = {},
         )

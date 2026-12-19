@@ -29,8 +29,16 @@ fun heroKey(v: BedsideView): Any = when (val h = v.hero) {
     is Hero.Mic -> "mic"
     is Hero.Value -> Triple("value", h.device, BedsideSizes.valueText(h) != null)
     is Hero.Qr -> "qr"
+    is Hero.Countdown -> "countdown"
+    is Hero.Pick -> "pick"
     Hero.None -> "none"
 }
+
+/**
+ * How often the screen's clock wakes: once a minute, and once a second only while the power-back countdown is up
+ * (D10), which steps its ring from the real clock. Nothing ticks faster at idle.
+ */
+fun clockTickMs(s: DockUiState): Long = if (s is DockUiState.PowerBack) 1_000L else 60_000L
 
 /**
  * P1-06: the marks that draw themselves in, once, as their evidence arrives: the display tick (Verified), the sound
@@ -159,6 +167,12 @@ fun captionDelay(tone: Tone, night: Boolean): Int = when (tone) {
  * night every result level takes the same orange-red (D-32) at once, so colour alone never says success.
  */
 fun tintDelay(tone: Tone, night: Boolean): Int = if (tone == Tone.SUCCESS && !night) 300 else 0
+
+/**
+ * P2-10, D6: when the 'Phir se' pill starts to fade in on a failure: once the cross has drawn, even when the cross came
+ * in a new centre ([PakkaMotion.GAP_MS] later). A request, so it fades in once and never pulses.
+ */
+fun retryDelay(night: Boolean) = PakkaMotion.GAP_MS + markMs(StateGlyph.CROSS, night)
 
 /** P1-09: the read-back's chips in reading order, each a little after the last, at most four steps. */
 fun staggerDelay(i: Int) = 200 + PakkaMotion.STAGGER_MS * minOf(i, 3)

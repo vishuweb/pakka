@@ -2,6 +2,7 @@ package app.pakka.input
 
 import android.view.KeyEvent
 import app.pakka.core.input.DockPhase
+import app.pakka.core.input.Pick
 import app.pakka.core.input.TapAction
 import app.pakka.core.input.TapGate
 import app.pakka.core.input.TapMeaning
@@ -22,6 +23,10 @@ class KeyRouter(
     val now: () -> Long,
     val tapKeys: Set<Int> = DEFAULT_TAP_KEYS,
     val passBack: () -> Boolean = { false },
+    /** D5: a picture tapped while the pictures are up, once through [gate]. */
+    val onPick: (Pick) -> Unit = {},
+    /** D11: the bedtime tile tapped at idle, once through [gate]. */
+    val onBedtime: () -> Unit = {},
 ) {
     /** True = consumed. */
     fun onKey(keyCode: Int, action: Int, repeatCount: Int = 0): Boolean {
@@ -48,6 +53,39 @@ class KeyRouter(
         val d = downIn
         downIn = null
         tap(pressedIn = d)
+        return true
+    }
+
+    /**
+     * D6: the 'Phir se' pill. On a result it asks for the failed step again, through the same gate as every tap;
+     * anywhere else it is a talk-area tap.
+     */
+    fun onRetry(): Boolean {
+        if (phase() != DockPhase.RESULT) return onTalkArea()
+        downIn = null
+        if (gate.accept(now())) onAction(TapAction.RETRY)
+        return true
+    }
+
+    /**
+     * D5: a picture. While the pictures are up it chooses, through the same gate as every tap; anywhere else (they have
+     * just gone) it is a talk-area tap.
+     */
+    fun onPick(choice: Pick): Boolean {
+        if (phase() != DockPhase.PICKING) return onTalkArea()
+        downIn = null
+        if (gate.accept(now())) onPick.invoke(choice)
+        return true
+    }
+
+    /**
+     * D11: the bedtime tile. At idle it starts the bedtime plan, through the same gate as every tap (no listen starts).
+     * Anywhere else (it has just gone) it is exactly a talk-area tap, with the talk area's meaning and yes rules.
+     */
+    fun onTile(): Boolean {
+        if (phase() != DockPhase.IDLE) return onTalkArea()
+        downIn = null
+        if (gate.accept(now())) onBedtime()
         return true
     }
 

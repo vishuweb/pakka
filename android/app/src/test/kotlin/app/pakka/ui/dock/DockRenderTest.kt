@@ -1,5 +1,6 @@
 package app.pakka.ui.dock
 
+import app.pakka.core.input.Pick
 import app.pakka.core.model.AcMode
 import app.pakka.core.model.AcState
 import app.pakka.core.model.FanLevel
@@ -25,6 +26,26 @@ class DockRenderTest {
     )
 
     private fun r(s: DockUiState, night: Boolean = false) = render(s, night, zone)
+
+    /** D10: the power-back countdown is not a result: no receipt, no glyph, the setpoint in the idle tone. */
+    @Test
+    fun powerBackShowsNoReceipt() {
+        val v = r(DockUiState.PowerBack(24, 1_000L, 31_000L))
+        assertFalse(v.receipt)
+        assertNull(v.state)
+        assertEquals(Centre.Digits(24, idle = true), v.centre)
+        assertNull(v.voice)
+    }
+
+    /** D5: the pictures are a question, not a result: no receipt, and V36 is the line they play. */
+    @Test
+    fun picturesHaveNoReceipt() {
+        val v = r(DockUiState.Picking(listOf(Pick.AC, Pick.FAN, Pick.TV)))
+        assertFalse(v.receipt)
+        assertEquals(listOf(DeviceGlyph.AC, DeviceGlyph.FAN, DeviceGlyph.TV), v.rail.map { it.device })
+        assertEquals(Centre.Empty, v.centre)
+        assertEquals("V36", v.voice)
+    }
 
     @Test
     fun idleDayShowsTheLastSetpoint() {

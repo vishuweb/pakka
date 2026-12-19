@@ -66,7 +66,7 @@ class PowerRestoreTest {
         assertEquals(listOf(back + 3_000), r.opened)
         assertEquals(
             listOf(
-                RestoreAction.Announce, RestoreAction.Resend(AcState.COMFORT), RestoreAction.RescheduleOff,
+                RestoreAction.Announce(back + 300_000), RestoreAction.Resend(AcState.COMFORT), RestoreAction.RescheduleOff,
                 RestoreAction.Resend(AcState.COMFORT), RestoreAction.Final(OutcomeLevel.FAILED),
             ),
             r.actions(),
@@ -93,9 +93,10 @@ class PowerRestoreTest {
         r.p.plug(true)
         advanceTimeBy(1_000); r.p.plug(false)
         advanceTimeBy(60_000); r.p.plug(true)
+        val back = currentTime
         advanceTimeBy(280_000); r.p.tap()
         advanceTimeBy(5 * 60_000L)
-        assertEquals(listOf(RestoreAction.Announce, RestoreAction.LogOnly(RestoreAction.LogOnly.Why.CANCELLED)), r.actions())
+        assertEquals(listOf(RestoreAction.Announce(back + 300_000), RestoreAction.LogOnly(RestoreAction.LogOnly.Why.CANCELLED)), r.actions())
         assertEquals(1, r.closed.size)
     }
 

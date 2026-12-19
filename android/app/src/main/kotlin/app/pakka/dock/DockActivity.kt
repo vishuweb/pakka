@@ -59,6 +59,7 @@ import app.pakka.input.KeyRouter
 import app.pakka.llm.ModelPins
 import app.pakka.pairing.BeepCalibration
 import app.pakka.settings.DevOptions
+import app.pakka.settings.SettingsCopy
 import app.pakka.settings.SettingsStatus
 import app.pakka.setup.SetupFlow
 import app.pakka.setup.SetupStep
@@ -119,6 +120,8 @@ class DockActivity : ComponentActivity() {
         onAction = { Log.i(TAG, "tap: $it"); vm.onTapAction(it) },
         now = { SystemClock.elapsedRealtime() },
         passBack = { !dockShown },
+        onPick = { Log.i(TAG, "pick: $it"); vm.onPick(it) },
+        onBedtime = { Log.i(TAG, "tap: bedtime tile"); vm.onBedtime() },
     )
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -336,6 +339,11 @@ class DockActivity : ComponentActivity() {
                             onDeveloper = { refresh(); developerOpen = true },
                             onUnlock = { container.devOptions.unlocked = true; settings = settingsView() },
                             onClose = { settingsOpen = false },
+                            onBedtime = { on ->
+                                container.dockPrefs.setBedtimeTile(on)
+                                container.runner.refreshIdle()
+                                settings = settingsView()
+                            },
                         )
                         start == SetupFlow.Start.WIZARD -> SetupWizard(
                             step = setupStep, onStep = { setupStep = it },
@@ -399,6 +407,9 @@ class DockActivity : ComponentActivity() {
                                 ui, night = night, receipt = receipt, onTalkAreaTap = { router.onTalkArea() }, onTalkAreaDown = { router.onTalkAreaDown() },
                                 onSettingsHold = { refresh(); settingsOpen = true }, demoAc = demoAc, notice = notice,
                                 demoUnplugged = demoUnplugged,
+                                onRetry = { router.onRetry() },
+                                onPick = { router.onPick(it) },
+                                onBedtimeTap = { router.onTile() },
                             )
                         }
                     }
@@ -470,6 +481,9 @@ class DockActivity : ComponentActivity() {
             night = SettingsStatus.night(container.night.start, container.night.end),
             version = BuildConfig.VERSION_NAME,
             developer = DevOptions.visible(BuildConfig.BUILD_TYPE, container.devOptions.unlocked),
+            bedtimeOn = container.dockPrefs.bedtimeTile(),
+            bedtime = SettingsStatus.bedtime(container.dockPrefs.bedtimeTile(), container.runner.eveningFrom, container.night.start),
+            bedtimeDetail = SettingsCopy.bedtimeDetail(container.runner.eveningFrom, container.night.start),
         )
     }
 

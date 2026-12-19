@@ -17,6 +17,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pakka.core.input.Pick
 import app.pakka.core.model.AcMode
 import app.pakka.core.model.AcState
 import app.pakka.core.model.FanLevel
@@ -44,6 +45,14 @@ object GalleryStates {
         ),
         PlanSource.ROUTINE,
     )
+    /** D11: the idle dock with the bedtime tile. */
+    val eveningTile = DockUiState.IdleDay(26, bedtime = true)
+
+    /** D5: every device set up. */
+    val pictures = DockUiState.Picking(listOf(Pick.AC, Pick.FAN, Pick.TV))
+
+    /** D10: shown 10 s ago, the resend due in 20 s. */
+    val powerBack = DockUiState.PowerBack(24, nowMs(false) - 10_000, nowMs(false) + 20_000)
     val receipt = ReceiptView(micSeconds = 4, frames = 1, networkSends = 0, label = "mic 4 s · 1 frame deleted · nothing sent")
 
     /** (name, state, night) */
@@ -65,8 +74,9 @@ object GalleryStates {
         Triple("Sent, not confirmed (fan)", DockUiState.SentUnconfirmed(DeviceGlyph.FAN, 2), false),
         Triple("Sending AC off", DockUiState.Sending(DeviceGlyph.AC_OFF, null), false),
         Triple("Chup (face down)", DockUiState.Chup, false),
-        Triple("Failed after retry", DockUiState.Failed(DeviceGlyph.AC), false),
-        Triple("Failed, night", DockUiState.Failed(DeviceGlyph.AC), true),
+        // D6: every failure offers 'Phir se' and the remote line.
+        Triple("Failed after retry, with Phir se", DockUiState.Failed(DeviceGlyph.AC), false),
+        Triple("Failed, night, with Phir se", DockUiState.Failed(DeviceGlyph.AC), true),
         Triple("Setup needed", DockUiState.SetupNeeded(), false),
         // D-32: night results in orange-red, next to the dim-red read-back and "Haan" pill.
         Triple("Acknowledged, night", DockUiState.Acknowledged(26), true),
@@ -77,6 +87,14 @@ object GalleryStates {
         // D3: the parent's own words, in place of "Boliye", until the read-back.
         Triple("Listening, words heard", DockUiState.Listening(4, "AC 24 kar do"), false),
         Triple("Thinking, words heard", DockUiState.Listening(0, "AC 24 kar do"), false),
+        // D10: power-cut recovery's announce, by day only: 20 s of the 30 s left to stop the resend.
+        Triple("Power back, AC returning (press to stop)", powerBack, false),
+        // D5: the second miss in a row, with the AC, fan and TV set up; and with two of them.
+        Triple("Pictures (second miss)", pictures, false),
+        Triple("Pictures (second miss), night", pictures, true),
+        Triple("Pictures, 2 tiles", DockUiState.Picking(listOf(Pick.AC, Pick.FAN)), false),
+        // D11: switched on in Settings, 8 pm to 10 pm (the gallery's day clock shows 4:42).
+        Triple("Idle, evening, bedtime tile", eveningTile, false),
     )
 }
 
@@ -115,4 +133,11 @@ private const val H = 380
 @Preview(widthDp = W, heightDp = H) @Composable private fun PSent() = DockScreen(DockUiState.SentUnconfirmed(DeviceGlyph.FAN, 2), false, GalleryStates.receipt, {}, nowMs = GalleryStates.nowMs(false))
 @Preview(widthDp = W, heightDp = H) @Composable private fun PFailed() = DockScreen(DockUiState.Failed(DeviceGlyph.AC), false, GalleryStates.receipt, {}, nowMs = GalleryStates.nowMs(false))
 @Preview(widthDp = W, heightDp = H) @Composable private fun PFailedNight() = DockScreen(DockUiState.Failed(DeviceGlyph.AC), true, GalleryStates.receipt, {}, nowMs = GalleryStates.nowMs(true))
+@Preview(widthDp = 380, heightDp = 800) @Composable private fun PPortraitPowerBack() = DockScreen(GalleryStates.powerBack, false, null, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PPowerBack() = DockScreen(GalleryStates.powerBack, false, null, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = 380, heightDp = 800) @Composable private fun PPortraitPictures() = DockScreen(GalleryStates.pictures, false, null, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PPictures() = DockScreen(GalleryStates.pictures, false, null, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PPicturesNight() = DockScreen(GalleryStates.pictures, true, null, {}, nowMs = GalleryStates.nowMs(true))
+@Preview(widthDp = 380, heightDp = 800) @Composable private fun PPortraitBedtimeTile() = DockScreen(GalleryStates.eveningTile, false, null, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PBedtimeTile() = DockScreen(GalleryStates.eveningTile, false, null, {}, nowMs = GalleryStates.nowMs(false))
 @Preview(widthDp = W, heightDp = H) @Composable private fun PSetup() = DockScreen(DockUiState.SetupNeeded(), false, null, {}, nowMs = GalleryStates.nowMs(false))

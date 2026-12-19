@@ -1,5 +1,6 @@
 package app.pakka.ui.dock
 
+import app.pakka.core.input.Pick
 import app.pakka.core.model.AcMode
 import app.pakka.core.model.AcState
 import app.pakka.core.model.FanLevel
@@ -7,7 +8,9 @@ import app.pakka.core.model.Plan
 import app.pakka.core.model.PlanSource
 import app.pakka.core.model.Step
 import app.pakka.demo.DemoMode
+import app.pakka.ui.theme.DockDimens
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -202,8 +205,11 @@ class BedsideTest {
             DockUiState.Acknowledged(26), DockUiState.Acknowledged(null, DeviceGlyph.TV),
             DockUiState.SentUnconfirmed(DeviceGlyph.FAN, 2), DockUiState.Failed(DeviceGlyph.AC),
             DockUiState.Sending(DeviceGlyph.AC, 26), DockUiState.IdleDay(26), DockUiState.SetupNeeded(),
+            DockUiState.PowerBack(24, at(15, 0), at(15, 0) + 30_000), DockUiState.Picking(listOf(Pick.AC, Pick.FAN)),
+            DockUiState.IdleDay(26, bedtime = true),
         )) {
             assertFalse(b(s).caption.orEmpty().contains("pakka", ignoreCase = true), "$s")
+            assertFalse(b(s).hint.orEmpty().contains("pakka", ignoreCase = true), "$s")
             assertTrue(b(s).tone != Tone.SUCCESS, "$s")
         }
     }
@@ -332,6 +338,77 @@ class BedsideTest {
         assertEquals(Tone.FAULT, v.tone)
     }
 
+    /** D6: a failure offers 'Phir se' and the remote, still with the cross, the fault colour and no number. */
+    @Test
+    fun failureOffersPhirSeAndTheRemoteButNoNumber() {
+        for (night in listOf(false, true)) {
+            val v = b(DockUiState.Failed(DeviceGlyph.AC), night)
+            assertTrue(v.retry, "night $night")
+            assertEquals("Remote se kar lijiye", v.hint)
+            assertEquals("AC ne jawab nahi diya", v.caption)
+            assertEquals(Tone.FAULT, v.tone)
+            assertEquals(Hero.Value(DeviceGlyph.AC, null, StateGlyph.CROSS), v.hero)
+            for (w in listOfNotNull(v.caption, v.hint, BedsideCopy.AGAIN)) assertFalse(w.contains("pakka", ignoreCase = true), w)
+        }
+        for ((name, s, night) in GalleryStates.all) {
+            if (s !is DockUiState.Failed) assertFalse(b(s, night).retry, name)
+        }
+    }
+
+    /** D10: the AC and the setting it will get inside a countdown to the resend, and how to stop it; not a result. */
+    @Test
+    fun powerBackShowsTheAcTheCountdownAndHowToStopIt() {
+        val from = at(15, 0)
+        val until = from + 30_000
+        for (night in listOf(false, true)) {
+            val v = b(DockUiState.PowerBack(24, from, until), night)
+            assertEquals(Hero.Countdown(DeviceGlyph.AC, 24, from, until), v.hero)
+            assertEquals(BedsideCopy.POWER_BACK, v.caption)
+            assertEquals(BedsideCopy.STOP_HINT, v.hint)
+            assertEquals(Tone.NORMAL, v.tone)
+            assertEquals(ClockSize.SMALL, v.clock)
+            assertFalse(v.receipt)
+            assertFalse(v.retry)
+            assertFalse(v.burnIn, "up for 30 s at most")
+        }
+        assertEquals("Bijli aayi · AC wapas chalega", BedsideCopy.POWER_BACK)
+        assertEquals("Rokna ho to dabaiye", BedsideCopy.STOP_HINT)
+    }
+
+    /** D10: the ring shows whole seconds left of the real window, so it steps once a second and needs no animation. */
+    @Test
+    fun theCountdownDrainsInWholeSeconds() {
+        val from = 100_000L
+        val until = from + 30_000
+        assertEquals(1f, countdownLeft(from, from, until), 0.0001f)
+        assertEquals(20f / 30f, countdownLeft(from + 10_000, from, until), 0.0001f)
+        assertEquals(21f / 30f, countdownLeft(from + 9_001, from, until), 0.0001f, "a part second counts as a whole one")
+        assertEquals(1f / 30f, countdownLeft(from + 29_500, from, until), 0.0001f)
+        assertEquals(0f, countdownLeft(until, from, until))
+        assertEquals(0f, countdownLeft(until + 5_000, from, until))
+        assertEquals(1f, countdownLeft(from - 2_000, from, until), 0.0001f, "never more than full")
+        assertEquals(0f, countdownLeft(from, from, from))
+        assertEquals(0f, countdownLeft(from, from, from - 1))
+    }
+
+    /** D5: each device set up as a picture with its name, under "Tasveer chhuiye"; no number, no receipt. */
+    @Test
+    fun thePicturesShowEachPairedDeviceWithItsName() {
+        val all = listOf(Pick.AC, Pick.FAN, Pick.TV)
+        for (night in listOf(false, true)) {
+            val v = b(DockUiState.Picking(all), night)
+            assertEquals(Hero.Pick(all), v.hero)
+            assertEquals("Tasveer chhuiye", v.caption)
+            assertEquals(ClockSize.SMALL, v.clock)
+            assertEquals(Tone.NORMAL, v.tone)
+            assertFalse(v.receipt)
+            assertFalse(v.retry)
+            assertTrue(v.chips.isEmpty())
+        }
+        assertEquals(listOf("AC", "Pankha", "TV"), all.map(BedsideCopy::pickName))
+        assertEquals(Hero.Pick(listOf(Pick.AC, Pick.TV)), b(DockUiState.Picking(listOf(Pick.AC, Pick.TV))).hero)
+    }
+
     @Test
     fun sendingAnAcOffShowsTheAcAsOff() {
         assertEquals(Hero.Value(DeviceGlyph.AC, null, StateGlyph.IR_ARCS, off = true), b(DockUiState.Sending(DeviceGlyph.AC_OFF, null)).hero)
@@ -399,6 +476,8 @@ class BedsideTest {
     fun noLineUsesAGenderedVerb() {
         val words = listOf(
             BedsideCopy.PRESS_THEN_SPEAK, BedsideCopy.SPEAK, BedsideCopy.YES_HINT, BedsideCopy.SENT, BedsideCopy.TV_SOUND, BedsideCopy.SETUP,
+            BedsideCopy.AGAIN, BedsideCopy.REMOTE, BedsideCopy.POWER_BACK, BedsideCopy.STOP_HINT, BedsideCopy.PICK,
+            BedsideCopy.BEDTIME,
         ) + DeviceGlyph.entries.map(BedsideCopy::noAnswer) + DeviceGlyph.entries.map(BedsideCopy::beeped)
         for (w in words) assertFalse(Regex("\\b(raha|rahi) (hoon|hun|hu)\\b", RegexOption.IGNORE_CASE).containsMatchIn(w), w)
     }
@@ -436,6 +515,62 @@ class BedsideTest {
             2 * BedsideSizes.GAP_MM + disc + 3f + BedsideSizes.captionHeightMm()
         assertTrue(used <= h, "idle needs $used of $h mm")
         assertTrue(clock * BedsideSizes.CLOCK_WIDTH_EM <= portraitW + 0.01f)
+    }
+
+    // ---- D11: the bedtime tile ---------------------------------------------------------------------------------
+
+    /** From the family's evening start until night mode (20:00 to 22:00 by default), only when switched on. */
+    @Test
+    fun bedtimeTileShowsFromTheEveningUntilNight() {
+        val eight = LocalTime.of(20, 0)
+        fun shown(t: LocalTime, on: Boolean = true, canRun: Boolean = true, night: Boolean = false, from: LocalTime = eight) =
+            bedtimeTileShown(on, canRun, night, t, from)
+        assertFalse(shown(LocalTime.of(19, 59)))
+        assertTrue(shown(LocalTime.of(20, 0)))
+        assertTrue(shown(LocalTime.of(21, 59)))
+        assertFalse(shown(LocalTime.of(22, 0), night = true), "night idle has no button (D-31)")
+        assertFalse(shown(LocalTime.of(20, 30), on = false), "off by default")
+        assertFalse(shown(LocalTime.of(20, 30), canRun = false), "nothing set up")
+        assertFalse(shown(LocalTime.of(15, 0)))
+        assertFalse(shown(LocalTime.of(20, 30), from = LocalTime.of(21, 0)), "the family's evening start moves it")
+        assertTrue(shown(LocalTime.of(21, 0), from = LocalTime.of(21, 0)))
+    }
+
+    @Test
+    fun onlyTheDayIdleCarriesTheTile() {
+        assertTrue(b(DockUiState.IdleDay(26, bedtime = true)).bedtime)
+        assertFalse(b(DockUiState.IdleDay(26)).bedtime)
+        for ((name, s, night) in GalleryStates.all) {
+            if (s is DockUiState.IdleDay && s.bedtime) continue
+            assertFalse(b(s, night).bedtime, name)
+        }
+    }
+
+    @Test
+    fun theBedtimeTileFitsUprightWithTheDemoPill() {
+        val v = b(DockUiState.IdleDay(26, offAtMs = fourAm, bedtime = true))
+        val h = portraitH - demoPill
+        val disc = BedsideSizes.discMm(MicState.WAITING, portraitW, h)
+        val clock = BedsideSizes.idleClockMm(v, portraitW, h, BedsideSizes.CLOCK_MAX_PORTRAIT_MM, disc, BedsideSizes.TILE_MM)
+        val used = clock + BedsideSizes.WEEKDAY_MM * BedsideSizes.LINE + BedsideSizes.GAP_MM + BedsideSizes.chipsHeightMm(v.chips, portraitW) +
+            BedsideSizes.GAP_MM + BedsideSizes.TILE_MM + 2 * BedsideSizes.GAP_MM + disc + 3f + BedsideSizes.captionHeightMm()
+        assertTrue(used <= h, "idle with the tile needs $used of $h mm")
+        assertTrue(clock * BedsideSizes.CLOCK_WIDTH_EM <= portraitW + 0.01f)
+    }
+
+    @Test
+    fun onItsSideTheTileLeavesTheButtonAtLeast17mm() {
+        val col = landW / 2
+        assertTrue(BedsideSizes.sideDiscMm(MicState.WAITING, col, landH - demoPill, tile = true) >= 17f)
+        assertEquals(BedsideSizes.DISC_MM, BedsideSizes.sideDiscMm(MicState.WAITING, col, landH, tile = true))
+        assertEquals(BedsideSizes.DISC_MM, BedsideSizes.sideDiscMm(MicState.WAITING, col, landH - demoPill, tile = false))
+    }
+
+    @Test
+    fun theTileIsNarrowerThanTheScreen() {
+        assertTrue(BedsideSizes.tileWidthMm() <= portraitW, "${BedsideSizes.tileWidthMm()} mm")
+        assertTrue(BedsideSizes.tileWidthMm() <= landW / 2)
+        assertEquals("Sone ka time", BedsideCopy.BEDTIME)
     }
 
     @Test
@@ -498,6 +633,89 @@ class BedsideTest {
         }
         assertEquals(3f + 9f * BedsideSizes.LINE, BedsideSizes.resultLineMm(), 0.001f)
         assertEquals(2f + 4.2f * BedsideSizes.LINE, BedsideSizes.RECEIPT_ROW_MM, 0.001f)
+    }
+
+    /**
+     * D6: upright the small clock, the device and its cross, the fault line, the 'Phir se' pill and the remote line fit
+     * above the receipt with the demo pill; on its side the clock, the fault line and the remote line fit the left half,
+     * and the device keeps at least 12 mm above the pill in the right half.
+     */
+    @Test
+    fun thePhirSeScreenFitsUprightAndOnItsSide() {
+        val v = b(DockUiState.Failed(DeviceGlyph.AC))
+        val hero = v.hero as Hero.Value
+        assertEquals(2f * 3f + 8f * BedsideSizes.LINE, BedsideSizes.RETRY_PILL_MM, 0.001f)
+        val demoLine = BedsideSizes.DEMO_LINE_MM * BedsideSizes.LINE
+        val up = portraitH - demoPill - demoLine - BedsideSizes.SMALL_CLOCK_MM - 2f - BedsideSizes.resultLineMm() -
+            BedsideSizes.GAP_MM - BedsideSizes.RETRY_PILL_MM - BedsideSizes.hintMm() - BedsideSizes.RECEIPT_ROW_MM
+        val glyph = BedsideSizes.glyphMm(BedsideSizes.valueText(hero), portraitW, up)
+        assertTrue(glyph >= 20f, "upright the device and its cross get $glyph mm of $up")
+        assertTrue(glyph <= up)
+
+        val side = landH - demoPill - BedsideSizes.RECEIPT_ROW_MM
+        assertTrue(side >= 35.9f && side <= 36f, "$side")
+        // The fault line and the remote line share the line kept for the result's words.
+        val words = maxOf(BedsideSizes.resultLineMm(), BedsideSizes.CAPTION_GAP_MM + BedsideSizes.captionHeightMm() + BedsideSizes.hintMm())
+        assertTrue(9f + words <= side, "the left half needs ${9f + words} of $side mm")
+        val right = BedsideSizes.glyphMm(null, landW / 2, side - BedsideSizes.GAP_MM - BedsideSizes.RETRY_PILL_MM)
+        assertTrue(right >= 12f, "on its side the device gets $right mm above the pill")
+        val pill = BedsideSizes.retryPillWidthMm()
+        assertTrue(pill <= portraitW, "the pill needs $pill of $portraitW mm")
+        assertTrue(pill >= 40f, "one big target: $pill mm wide")
+    }
+
+    /**
+     * D10: upright with the demo pill, the small clock, the countdown ring, its words and the stop line fit, with the ring
+     * at least 25 mm; on its side the clock, the words and the stop line fit the left half.
+     */
+    @Test
+    fun thePowerBackScreenFitsUprightAndOnItsSide() {
+        val v = b(DockUiState.PowerBack(24, at(15, 0), at(15, 0) + 30_000))
+        fun lines(t: String, w: Float) = Math.ceil((BedsideSizes.widthEm(t, semibold = false) * BedsideSizes.CAPTION_MM / w).toDouble()).toInt()
+        val caption = v.caption!!
+        val hint = v.hint!!
+        assertEquals(1, lines(hint, portraitW), "the stop line stays on one line upright")
+        val upWords = BedsideSizes.CAPTION_GAP_MM + lines(caption, portraitW) * BedsideSizes.captionHeightMm() + BedsideSizes.hintMm()
+        val box = portraitH - demoPill - BedsideSizes.SMALL_CLOCK_MM - 2f - upWords
+        val ring = BedsideSizes.discMm(MicState.LISTENING, portraitW, box)
+        assertTrue(ring >= 25f, "upright the ring gets $ring mm of $box")
+        val h = landH - demoPill
+        val col = landW / 2
+        val left = 9f + BedsideSizes.CAPTION_GAP_MM + lines(caption, col) * BedsideSizes.captionHeightMm() +
+            BedsideSizes.HINT_GAP_MM + lines(hint, col) * BedsideSizes.captionHeightMm()
+        assertTrue(left <= h, "on its side the left half needs $left of $h mm")
+        assertTrue(BedsideSizes.discMm(MicState.LISTENING, col, h) >= 25f)
+    }
+
+    /**
+     * D5: three pictures upright on the realme are each at least 30 mm tall; on its side with the demo pill each is at
+     * least 40 mm wide and 20 mm tall. Either way they start below the top corners, where a 3 s hold opens Settings
+     * (O2): upright under the small clock and a gap, on its side under a row with the small clock and the words.
+     */
+    @Test
+    fun thePicturesAreBigUprightAndOnItsSide() {
+        val up = portraitH - demoPill
+        val above = BedsideSizes.SMALL_CLOCK_MM + 2f + BedsideSizes.GAP_MM
+        assertTrue(DockDimens.MARGIN_TOP_MM + above > SettingsHold.CORNER_MM, "upright the pictures start below the corners")
+        val upBox = up - above - BedsideSizes.CAPTION_GAP_MM - BedsideSizes.captionHeightMm()
+        val (uw, uh) = BedsideSizes.pickTileMm(3, portraitW, upBox, portrait = true)
+        assertEquals(portraitW, uw, 0.001f)
+        assertTrue(uh >= 30f, "upright each picture is $uh mm tall")
+        assertTrue(3 * uh + 2 * BedsideSizes.GAP_MM <= upBox + 0.01f)
+        val side = landH - demoPill
+        val top = BedsideSizes.pickTopRowMm()
+        assertTrue(DockDimens.MARGIN_TOP_MM + top + BedsideSizes.GAP_MM > SettingsHold.CORNER_MM, "on its side too")
+        val sideBox = side - top - BedsideSizes.GAP_MM
+        val (sw, sh) = BedsideSizes.pickTileMm(3, landW, sideBox, portrait = false)
+        assertTrue(sw >= 40f, "on its side each picture is $sw mm wide")
+        assertTrue(sh >= 20f, "and $sh mm tall")
+        assertTrue(3 * sw + 2 * BedsideSizes.GAP_MM <= landW + 0.01f)
+        val (two, _) = BedsideSizes.pickTileMm(2, landW, sideBox, portrait = false)
+        assertTrue(two <= 50f, "two pictures stay picture-sized: $two mm")
+        for ((w, h) in listOf(uw to uh, sw to sh)) {
+            assertTrue(BedsideSizes.pickGlyphMm(w, h) <= 18f && BedsideSizes.pickGlyphMm(w, h) >= 8f)
+            assertTrue(BedsideSizes.pickGlyphMm(w, h) + 1f + BedsideSizes.pickLabelMm(h) * BedsideSizes.LINE <= h, "$w x $h")
+        }
     }
 
     /**

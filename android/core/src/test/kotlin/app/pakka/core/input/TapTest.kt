@@ -67,6 +67,7 @@ class TapTest {
         assertEquals(TapAction.IGNORE, TapMeaning.of(DockPhase.SENDING))
         assertEquals(TapAction.IGNORE, TapMeaning.of(DockPhase.THINKING))
         assertEquals(TapAction.IGNORE, TapMeaning.of(DockPhase.SETUP_NEEDED))
+        assertEquals(TapAction.CANCEL, TapMeaning.of(DockPhase.RESTORE))   // D10: a press stops the power-cut resend
     }
 
     @Test fun `the no-speech offer is the bedtime routine from 20_00 to 06_00`() {
@@ -93,5 +94,16 @@ class TapTest {
         val plan = (PlanBuilder.fromIntent(m, ctx) as Validation.Ok).plan
         assertEquals(listOf(Step.AcSet(base.copy(power = true, mode = AcMode.COOL, tempC = 26))), plan.steps)
         assertEquals(Understood.Matched(CommandIntent.ROUTINE_SLEEP, emptyMap()), TapOffer.matchFor(LocalTime.of(22, 0)))
+    }
+
+    /** D5: a picture only chooses which one question is asked; the AC's is the day offer's, at any hour. */
+    @Test fun `each picture offers one command`() {
+        for (night in listOf(false, true)) {
+            assertEquals(Understood.Matched(CommandIntent.AC_ON, mapOf("temp" to 26)), TapOffer.forPick(Pick.AC, night))
+            assertEquals(Understood.Matched(CommandIntent.FAN_ON, emptyMap()), TapOffer.forPick(Pick.FAN, night))
+        }
+        assertEquals(Understood.Matched(CommandIntent.TV_OFF, emptyMap()), TapOffer.forPick(Pick.TV, night = true))
+        assertEquals(Understood.Matched(CommandIntent.TV_ON, emptyMap()), TapOffer.forPick(Pick.TV, night = false))
+        assertEquals(TapAction.START_LISTEN, TapMeaning.of(DockPhase.PICKING), "a press while the pictures are up listens again")
     }
 }

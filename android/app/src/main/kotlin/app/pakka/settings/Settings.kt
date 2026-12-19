@@ -41,10 +41,16 @@ object SettingsStatus {
     /** [passed]: the power-cut check's result, null if it was never run; the same words as its screen (G7). */
     fun powerCut(passed: Boolean?): String = SetupCopy.powerCut(passed)
 
+    /**
+     * D11: the bedtime button's row: "Off", or when on the hours the dock shows it, from the evening start [from] until
+     * night mode [until] ("On · 8 pm to 10 pm").
+     */
+    fun bedtime(on: Boolean, from: LocalTime, until: LocalTime): String = if (on) "On · ${night(from, until)}" else "Off"
+
     /** The night hours in use: "10 pm to 6 am"; minutes only when they aren't zero ("8:30 pm"). */
     fun night(start: LocalTime, end: LocalTime): String = "${clock(start)} to ${clock(end)}"
 
-    private fun clock(t: LocalTime): String {
+    internal fun clock(t: LocalTime): String {
         val h = (t.hour % 12).let { if (it == 0) 12 else it }
         val m = if (t.minute == 0) "" else ":" + t.minute.toString().padStart(2, '0')
         return "$h$m ${if (t.hour < 12) "am" else "pm"}"
@@ -63,6 +69,19 @@ object SettingsCopy {
     const val SETUP_AGAIN_NOTE = "Shows the first-run steps again; what is set up stays until you change it"
     const val DEVELOPER = "Developer"
     const val DEVELOPER_NOTE = "Traces, test tools and the alert server address"
+
+    /** D11: the switch for the dock's "Sone ka time" tile. */
+    const val BEDTIME = "Bedtime button"
+
+    /** D11: under the switch: what the tile does, from the evening start [from] until night mode [until]. */
+    fun bedtimeDetail(from: LocalTime, until: LocalTime): String {
+        val start = SettingsStatus.clock(from)
+        val end = SettingsStatus.clock(until)
+        return "Shows a \"Sone ka time\" button on the dock from $start to $end. One press reads the bedtime plan out loud, " +
+            "for example \"TV band, pankha 2, AC 26 sone wala, 4 baje band. Haan ho to button phir dabaiye.\" " +
+            "Nothing is sent until a second press. Only the AC, TV and fan set up here are used. " +
+            "After $end, a press with no words offers the same plan."
+    }
 
     fun version(name: String) = "Version $name"
 }

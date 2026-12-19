@@ -43,7 +43,9 @@ import app.pakka.demo.VirtualAc
 import app.pakka.dock.ActionRequest
 import app.pakka.dock.ActionRunner
 import app.pakka.dock.BeepSource
+import app.pakka.dock.DockPrefs
 import app.pakka.dock.Home
+import app.pakka.dock.PrefsDockPrefs
 import app.pakka.eval.EvalTools
 import app.pakka.ir.AndroidIrPort
 import app.pakka.ir.ConsumerIrHal
@@ -417,6 +419,9 @@ class AppContainer(val context: Context) {
     /** O1: whether the Developer screen was unlocked on this phone (7 taps on Settings › Version in a release build). */
     val devOptions: DevOptionsStore by lazy { PrefsDevOptions(context) }
 
+    /** D11: the dock's own choices (the bedtime tile), set in Settings. */
+    val dockPrefs: DockPrefs by lazy { PrefsDockPrefs(context) }
+
     /** NFR-7: thermal headroom, read at most every 10 s. */
     val thermal: ThermalGate by lazy {
         ThermalGate({ context.getSystemService(PowerManager::class.java)?.getThermalHeadroom(10) }, SystemClock::elapsedRealtime)
@@ -552,6 +557,7 @@ class AppContainer(val context: Context) {
             sendAlert = { alertSender.trySend(it) },
             soundLevel = ::tvSound,
             chup = { chup.on.value },
+            bedtimeTile = { dockPrefs.bedtimeTile() },
         )
     }
 

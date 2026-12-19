@@ -7,7 +7,8 @@ import java.time.ZoneId
 
 enum class DeviceGlyph { AC, AC_OFF, TV, FAN, PHONE_WRENCH }
 
-enum class StateGlyph { MIC, BUTTON_RING, IR_ARCS, SOUND_WAVE, DISPLAY_TICK, OUTLINED_ARROW, CROSS }
+/** [RETRY]: the circular arrow on the 'Phir se' pill (D6), a request, not a result. */
+enum class StateGlyph { MIC, BUTTON_RING, IR_ARCS, SOUND_WAVE, DISPLAY_TICK, OUTLINED_ARROW, CROSS, RETRY }
 
 /** One device in the left rail with its modifiers: an off-bar, fan pips, a moon, an off-time clock. */
 data class RailItem(
@@ -66,6 +67,9 @@ fun render(s: DockUiState, night: Boolean, zone: ZoneId): DockView = when (s) {
     )
     is DockUiState.Failed -> result(s.device, StateGlyph.CROSS, Centre.Cross, if (night) "V13" else "V12")
     DockUiState.Chup -> DockView(emptyList(), null, Centre.Empty, false, "V18")
+    // D10: the AC and the setting it will be sent again, in the idle tone: not a result, so no receipt.
+    is DockUiState.Picking -> DockView(s.choices.map { RailItem(pickGlyph(it)) }, null, Centre.Empty, receipt = false, voice = "V36")
+    is DockUiState.PowerBack -> DockView(listOf(RailItem(DeviceGlyph.AC)), null, Centre.Digits(s.setpoint, idle = true), receipt = false, voice = null)
     is DockUiState.SetupNeeded -> DockView(listOf(RailItem(DeviceGlyph.PHONE_WRENCH)), null, s.qr?.let { Centre.Qr(it) } ?: Centre.Empty, false, "V22")
 }
 

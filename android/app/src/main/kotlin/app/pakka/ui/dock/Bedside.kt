@@ -1,10 +1,14 @@
 package app.pakka.ui.dock
 
+import app.pakka.core.input.Pick
+import app.pakka.core.input.TapOffer
+import app.pakka.core.model.CommandIntent
 import app.pakka.core.model.Plan
 import app.pakka.core.model.Step
 import app.pakka.demo.DemoMode
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 
 /**
@@ -30,6 +34,12 @@ data class BedsideView(
     val burnIn: Boolean = clock == ClockSize.LARGE,
     /** Rows kept for what this state may gain next (motion plan P1-05). */
     val reserve: Reserve = Reserve(),
+    /** D6: the amber 'Phir se' pill under a failure, which asks for the failed AC step again (read back, then a yes). */
+    val retry: Boolean = false,
+    /** One more line under the centre's words, in the text colour: what the parent can do now (D6, D10). */
+    val hint: String? = null,
+    /** D11: the "Sone ka time" tile on the day idle clock. */
+    val bedtime: Boolean = false,
 )
 
 /**
@@ -82,6 +92,15 @@ sealed interface Hero {
 
     data class Qr(val text: String) : Hero
 
+    /**
+     * D10: the [device] and the [value] it will be sent again, inside a ring that counts down from [fromMs] to [untilMs]
+     * (the resend), so the parent sees how long a press can still stop it.
+     */
+    data class Countdown(val device: DeviceGlyph, val value: Int, val fromMs: Long, val untilMs: Long) : Hero
+
+    /** D5: the devices set up, as pictures to tap after a second miss. */
+    data class Pick(val choices: List<app.pakka.core.input.Pick>) : Hero
+
     data object None : Hero
 }
 
@@ -103,6 +122,20 @@ object BedsideCopy {
     const val LOUDER = "awaaz zyada"
     const val QUIETER = "awaaz kam"
     const val FIX = "theek"
+
+    /** D6: the pill on a failure, and the line under it (no number: a failure shows none). */
+    const val AGAIN = "Phir se" // Draft: Hindi review
+    const val REMOTE = "Remote se kar lijiye" // Draft: Hindi review
+
+    /** D10: the power is back and the AC will run again ("chalega": nothing has seen it run yet), and how to stop it. */
+    const val POWER_BACK = "Bijli aayi · AC wapas chalega" // Draft: Hindi review
+    const val STOP_HINT = "Rokna ho to dabaiye" // Draft: Hindi review
+
+    /** D11: the bedtime tile on the idle dock, 20:00 to 22:00 when switched on. */
+    const val BEDTIME = "Sone ka time" // Draft: Hindi review
+
+    /** D5: over the pictures. "Chhuiye" is for the screen; "dabaiye" stays the button's only verb. */
+    const val PICK = "Tasveer chhuiye" // Draft: Hindi review
 
     /** Monday first, as [DayOfWeek.getValue] counts. */
     val WEEKDAYS = listOf("Somvar", "Mangalvar", "Budhvar", "Guruvar", "Shukravar", "Shanivar", "Ravivar")
@@ -134,6 +167,9 @@ object BedsideCopy {
         val t = Instant.ofEpochMilli(epochMs).atZone(zone)
         return offAt(hour12(t.hour), t.minute)
     }
+
+    /** D5: a picture's name, under it and for screen readers: AC, Pankha, TV. */
+    fun pickName(p: Pick) = deviceName(pickGlyph(p))
 
     /** A device's name for screen readers. */
     fun deviceName(d: DeviceGlyph) = when (d) {
@@ -179,6 +215,7 @@ fun bedside(s: DockUiState, night: Boolean, zone: ZoneId): BedsideView {
         is DockUiState.IdleDay -> BedsideView(
             ClockSize.LARGE, weekday = true, idleChips(s.setpoint, s.acOff, s.offAtMs, zone),
             Hero.Mic(MicState.WAITING), BedsideCopy.PRESS_THEN_SPEAK, yes = false, Tone.NORMAL, receipt = false,
+            bedtime = s.bedtime,
         )
         // Night: nothing bright, no button, no words; a press still works (the whole screen is the button).
         is DockUiState.IdleNight -> BedsideView(
@@ -203,12 +240,49 @@ fun bedside(s: DockUiState, night: Boolean, zone: ZoneId): BedsideView {
         )
         is DockUiState.Verified -> active(Hero.Value(DeviceGlyph.AC, s.value, StateGlyph.DISPLAY_TICK), BedsideCopy.PAKKA, Tone.SUCCESS)
         is DockUiState.SentUnconfirmed -> active(Hero.Value(s.device, s.level, StateGlyph.OUTLINED_ARROW), BedsideCopy.SENT, Tone.RESULT)
+        // D6: still the cross, the fault colour and no number; 'Phir se' asks again, the remote line says what else works.
         is DockUiState.Failed -> active(Hero.Value(s.device, null, StateGlyph.CROSS), BedsideCopy.noAnswer(s.device), Tone.FAULT)
+            .copy(retry = true, hint = BedsideCopy.REMOTE)
+        // D5: a question, not a result: no receipt, no number, nothing kept for a result's words.
+        is DockUiState.Picking -> active(Hero.Pick(s.choices), BedsideCopy.PICK, reserve = Reserve())
+        // D10: not a result, so the normal tone and no receipt; a press anywhere stops the resend.
+        is DockUiState.PowerBack -> BedsideView(
+            ClockSize.SMALL, weekday = false, emptyList(),
+            Hero.Countdown(DeviceGlyph.AC, s.setpoint, s.shownAtMs, s.resendAtMs), BedsideCopy.POWER_BACK,
+            yes = false, Tone.NORMAL, receipt = false, hint = BedsideCopy.STOP_HINT,
+        )
         DockUiState.Chup -> BedsideView(ClockSize.NONE, weekday = false, emptyList(), Hero.None, null, yes = false, Tone.NORMAL, receipt = false)
         // While nothing is set up this is the daytime idle dock (D9), up all day, so it moves like the idle clock.
         is DockUiState.SetupNeeded -> active(s.qr?.let { Hero.Qr(it) } ?: Hero.Value(DeviceGlyph.PHONE_WRENCH, null, null), BedsideCopy.SETUP, reserve = Reserve())
             .copy(burnIn = true)
     }
+}
+
+/**
+ * D10: the share of the countdown ring still to run at [nowMs]: whole seconds left (a part second counts as one) over
+ * the window from [fromMs] to [untilMs], from 1 to 0. It changes once a second, so the ring needs no animation and
+ * reads the same with animations off. 0 when the window is empty.
+ */
+fun countdownLeft(nowMs: Long, fromMs: Long, untilMs: Long): Float {
+    val span = untilMs - fromMs
+    if (span <= 0) return 0f
+    val left = Math.ceil((untilMs - nowMs).coerceAtLeast(0L) / 1_000.0) * 1_000.0
+    return (left / span).toFloat().coerceIn(0f, 1f)
+}
+
+/**
+ * D11: the bedtime tile shows when it is switched [on], something it would run is set up ([canRun]), it is not night
+ * (D-31: no button and no words at night idle), and a press with no words would already offer the bedtime routine
+ * ([TapOffer], from the family's [eveningFrom]). With the defaults that is 20:00 to 22:00.
+ */
+fun bedtimeTileShown(on: Boolean, canRun: Boolean, night: Boolean, local: LocalTime, eveningFrom: LocalTime) =
+    on && canRun && !night && TapOffer.forTime(local, eveningFrom) == CommandIntent.ROUTINE_SLEEP
+
+/** D5: the glyph a picture shows. */
+fun pickGlyph(p: Pick) = when (p) {
+    Pick.AC -> DeviceGlyph.AC
+    Pick.FAN -> DeviceGlyph.FAN
+    Pick.TV -> DeviceGlyph.TV
 }
 
 /** Idle chips: the AC's last confirmed setpoint, or "band" once it confirmed an off; then a pending off-time. */
@@ -363,6 +437,46 @@ object BedsideSizes {
     /** Upright, the "Haan" pill and its hint, which wraps to two lines (P1-05). */
     fun yesBlockMm() = GAP_MM + YES_PILL_MM + CAPTION_GAP_MM + 2 * captionHeightMm()
 
+    /** D6: the 'Phir se' pill: its word, its glyph, its padding, and so its height (about 19 mm) and width (about 45 mm). */
+    const val RETRY_TEXT_MM = 8f
+    const val RETRY_GLYPH_MM = 7f
+    const val RETRY_PAD_X_MM = 6f
+    const val RETRY_PAD_Y_MM = 3f
+    const val RETRY_GAP_MM = 2f
+    const val RETRY_PILL_MM = 2 * RETRY_PAD_Y_MM + RETRY_TEXT_MM * LINE
+
+    fun retryPillWidthMm() =
+        2 * RETRY_PAD_X_MM + RETRY_GLYPH_MM + RETRY_GAP_MM + widthEm(BedsideCopy.AGAIN, semibold = true) * RETRY_TEXT_MM + FIT_SLACK_MM
+
+    /** The hint line (D6, D10): a small gap, then one line at the caption's size. */
+    const val HINT_GAP_MM = 2f
+
+    fun hintMm() = HINT_GAP_MM + captionHeightMm()
+
+    /**
+     * D5: one picture's width and height in a box [wMm] by [hMm]: upright a column of [n], each the full width and
+     * at most 40 mm tall; on its side a row across the width, each at most 50 mm wide and the box's full height.
+     */
+    fun pickTileMm(n: Int, wMm: Float, hMm: Float, portrait: Boolean): Pair<Float, Float> {
+        val k = n.coerceAtLeast(1)
+        return if (portrait) wMm to minOf(PICK_UP_MAX_MM, (hMm - (k - 1) * GAP_MM) / k).coerceAtLeast(0f)
+        else minOf(PICK_SIDE_MAX_MM, (wMm - (k - 1) * GAP_MM) / k).coerceAtLeast(0f) to hMm
+    }
+
+    const val PICK_UP_MAX_MM = 40f
+    const val PICK_SIDE_MAX_MM = 50f
+
+    /** D5: the device glyph in a picture [wMm] by [hMm], and its name under it. */
+    fun pickGlyphMm(wMm: Float, hMm: Float) = minOf(18f, 0.5f * hMm, 0.4f * wMm)
+
+    fun pickLabelMm(hMm: Float) = minOf(6f, 0.25f * hMm)
+
+    /**
+     * D5 on its side: the row above the pictures, with the small clock and the words. With the gap under it, it keeps the
+     * pictures below the top corners, where a 3 s hold opens Settings (O2).
+     */
+    fun pickTopRowMm() = maxOf(SMALL_CLOCK_MM, captionHeightMm())
+
     /** The line under the listening button, at the live words' largest size (P1-05, D3). */
     fun wordsLineMm() = CAPTION_GAP_MM + LIVE_MAX_MM * LINE
 
@@ -374,12 +488,33 @@ object BedsideSizes {
      * The large idle clock in a column [wMm] by [hMm]: as wide as the longest time allows, leaving room below for the
      * weekday, the chips and, upright by day, the button and its words.
      */
-    fun idleClockMm(v: BedsideView, wMm: Float, hMm: Float, maxMm: Float, buttonMm: Float?): Float {
+    fun idleClockMm(v: BedsideView, wMm: Float, hMm: Float, maxMm: Float, buttonMm: Float?, tileMm: Float = 0f): Float {
         val below = (if (v.weekday) WEEKDAY_MM * LINE else 0f) +
             (if (v.chips.isEmpty()) 0f else GAP_MM + chipsHeightMm(v.chips, wMm)) +
+            (if (tileMm > 0f) GAP_MM + tileMm else 0f) +
             (if (buttonMm == null) 0f else 2 * GAP_MM + buttonMm + 3f + captionHeightMm())
         return minOf(wMm / CLOCK_WIDTH_EM, maxMm, hMm - below).coerceAtLeast(CLOCK_MIN_MM)
     }
+
+    /** D11: the bedtime tile: its words, moon and padding, and so its height (about 12.3 mm) and width (about 43 mm). */
+    const val TILE_TEXT_MM = 5f
+    const val TILE_ICON_MM = 6f
+    const val TILE_PAD_X_MM = 4f
+    const val TILE_PAD_Y_MM = 2f
+    const val TILE_GAP_MM = 1.5f
+    const val TILE_MM = 2 * TILE_PAD_Y_MM + TILE_TEXT_MM * LINE
+
+    fun tileWidthMm() = 2 * TILE_PAD_X_MM + TILE_ICON_MM + TILE_GAP_MM + widthEm(BedsideCopy.BEDTIME, semibold = false) * TILE_TEXT_MM + FIT_SLACK_MM
+
+    /** D11 on its side by day: the gap above the tile, under the button's words. */
+    const val TILE_ABOVE_MM = 3f
+
+    /**
+     * The button on its side, in the right half [colW] by [hMm], above its words (3 mm and a line) and, with the
+     * bedtime [tile], the tile and the gap above it.
+     */
+    fun sideDiscMm(state: MicState, colW: Float, hMm: Float, tile: Boolean) =
+        discMm(state, colW, hMm - 3f - captionHeightMm() - if (tile) TILE_ABOVE_MM + TILE_MM else 0f)
 
     /** The text under a device glyph: "26°", "band", or a label such as "awaaz kam"; null for the glyph alone. */
     fun valueText(h: Hero.Value): String? = when {

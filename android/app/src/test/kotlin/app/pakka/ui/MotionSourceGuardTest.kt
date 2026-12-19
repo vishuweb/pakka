@@ -3,6 +3,7 @@ package app.pakka.ui
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -93,6 +94,27 @@ class MotionSourceGuardTest {
             assertTrue(File(main, "ui/setup/$f").readText().contains("rememberSetupHaptics("), "$f gives its feedback")
         }
         assertTrue(!File(main, "ui/dock/DockScreen.kt").readText().contains("rememberSetupHaptics"))
+    }
+
+    /**
+     * P2-10: the new dock states keep the calm vocabulary. The pictures (D5) fade in on the stagger token, with no
+     * bounce; the power-back ring (D10) is still, stepped by the clock, never animated; 'Phir se' (D6) never pulses; the
+     * bedtime tile (D11) and the pictures move only by the press token under the finger.
+     */
+    @Test
+    fun theNewDockStatesKeepTheCalmVocabulary() {
+        val dock = codeOnly(File(main, "ui/dock/BedsideDock.kt").readText())
+        fun body(name: String): String {
+            assertTrue("fun $name(" in dock, name)
+            return dock.substringAfter("fun $name(").substringBefore("\n}\n")
+        }
+        assertTrue("PakkaMotion.reveal(staggerDelay(i))" in body("PickTile"), body("PickTile"))
+        val ring = body("CountdownRing")
+        for (w in listOf("animate", "Animatable", "Transition", "tween", "spring", "Infinite")) assertFalse(w in ring, "the countdown ring: $w")
+        for (f in listOf("PickTiles", "PickTile", "RetryIn", "RetryPill", "BedtimeTileIn", "BedtimeTile")) {
+            for (w in listOf("spring(", "scaleIn", "settle(", "Infinite", "infinite")) assertFalse(w in body(f), "$f: $w")
+        }
+        for (f in listOf("PickTile", "RetryPill", "BedtimeTile")) assertTrue("PakkaMotion.press()" in body(f), "$f dips with the press token")
     }
 
     /** A sequence timed by a coroutine or a frame loop ignores Remove animations; tweens and their delays don't. */

@@ -5,6 +5,7 @@ import java.time.LocalTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class SettingsStatusTest {
     @Test
@@ -48,6 +49,20 @@ class SettingsStatusTest {
         assertEquals("12 am to 12:05 pm", SettingsStatus.night(LocalTime.MIDNIGHT, LocalTime.of(12, 5)))
     }
 
+    /** D11: the bedtime button's row: off by default, and when on, the hours the dock shows it. */
+    @Test
+    fun bedtimeRowSaysWhenTheButtonShows() {
+        val eight = LocalTime.of(20, 0)
+        val ten = LocalTime.of(22, 0)
+        assertEquals("Off", SettingsStatus.bedtime(false, eight, ten))
+        assertEquals("On · 8 pm to 10 pm", SettingsStatus.bedtime(true, eight, ten))
+        assertEquals("Bedtime button", SettingsCopy.BEDTIME)
+        val detail = SettingsCopy.bedtimeDetail(eight, ten)
+        assertTrue(detail.startsWith("Shows a \"Sone ka time\" button on the dock from 8 pm to 10 pm."), detail)
+        assertTrue("Nothing is sent until a second press." in detail, detail)
+        assertTrue("After 10 pm, a press with no words offers the same plan." in detail, detail)
+    }
+
     /** Settings is for the family: plain words, none of the developer's, and never the word that only a display reading earns. */
     @Test
     fun settingsWordsHaveNoDeveloperWordsAndNoPakka() {
@@ -62,6 +77,8 @@ class SettingsStatusTest {
             SettingsCopy.TITLE, SettingsCopy.AC, SettingsCopy.ALERTS, SettingsCopy.DISPLAY, SettingsCopy.POWER_CUT, SettingsCopy.NIGHT,
             SettingsCopy.SETUP_AGAIN, SettingsCopy.SETUP_AGAIN_NOTE, SettingsCopy.DEVELOPER, SettingsCopy.DEVELOPER_NOTE,
             SettingsCopy.version("0.1.0"), DevUnlock.ALREADY_ON,
+            SettingsCopy.BEDTIME, SettingsStatus.bedtime(false, LocalTime.of(20, 0), LocalTime.of(22, 0)),
+            SettingsStatus.bedtime(true, LocalTime.of(20, 0), LocalTime.of(22, 0)), SettingsCopy.bedtimeDetail(LocalTime.of(20, 0), LocalTime.of(22, 0)),
         ) + (0..6).mapNotNull { DevUnlock.note(it) }
         for (w in words) {
             for (banned in listOf("family", "relay", "crop", "frame", "probe", "ir emitter", "this build", "pakka")) {

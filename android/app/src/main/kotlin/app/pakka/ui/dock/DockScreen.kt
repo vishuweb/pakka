@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import app.pakka.core.input.Pick
 import app.pakka.core.model.AcState
 import app.pakka.demo.DemoMode
 import app.pakka.ui.theme.DockBlack
@@ -52,7 +53,9 @@ import java.time.ZoneId
  * filling at the corner from 1 s; TalkBack
  * gets it as the custom action "Open settings". In demo mode [demoAc] is the virtual AC's state,
  * shown in a small pill at the top, which says "unplugged" instead when [demoUnplugged]. [nowMs] is for the states gallery and previews; otherwise the clock follows the
- * phone's time.
+ * phone's time. [onRetry] is the 'Phir se' pill on a failure (D6), [onPick] a picture after a second miss (D5), and
+ * [onBedtimeTap] the "Sone ka time" tile (D11): targets inside the talk area that take their own tap; the gallery passes
+ * none, so a tap there still steps through it.
  */
 @Composable
 fun DockScreen(
@@ -67,14 +70,19 @@ fun DockScreen(
     notice: String? = null,
     nowMs: Long? = null,
     demoUnplugged: Boolean = false,
+    onRetry: (() -> Unit)? = null,
+    onPick: ((Pick) -> Unit)? = null,
+    onBedtimeTap: (() -> Unit)? = null,
 ) {
     val view = bedside(state, night, zone)
-    // The clock ticks on the minute; the gallery and previews pass a fixed [nowMs].
-    val live by produceState(System.currentTimeMillis()) {
+    // The clock ticks on the minute, and on the second only while the power-back countdown is up (D10); the gallery and
+    // previews pass a fixed [nowMs].
+    val tickMs = clockTickMs(state)
+    val live by produceState(System.currentTimeMillis(), tickMs) {
         while (true) {
             val t = System.currentTimeMillis()
             value = t
-            delay(60_000 - t % 60_000 + 50)
+            delay(tickMs - t % tickMs + 50)
         }
     }
     val now = nowMs ?: live
@@ -124,6 +132,9 @@ fun DockScreen(
                 BedsideDock(
                     view, now, zone, palette, night, receipt, demoAc, DemoMode.resultLabel(state), notice,
                     demoUnplugged = demoUnplugged, pressed = if (pressed) pressTarget(state) else Press.NONE, firstTime = firstTime,
+                    onRetry = onRetry,
+                    onPick = onPick,
+                    onBedtime = onBedtimeTap,
                 )
             }
             // The fill is read only where the ring is drawn, so each frame of a hold redraws the ring, not the dock.

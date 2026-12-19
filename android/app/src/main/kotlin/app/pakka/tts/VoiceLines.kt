@@ -85,6 +85,12 @@ object VoiceLines {
     fun v29(): List<Clip> = listOf(p("temp_range"))
     fun v30(): List<Clip> = listOf(p("off_time_range"))
 
+    /**
+     * V36 (D5), after V05 on a second miss: "Screen par tasveer chhuiye." A draft for a Hindi speaker to confirm;
+     * "chhuiye" is for the screen, "dabaiye" stays the button's only verb.
+     */
+    fun pick(): List<Clip> = listOf(p("tasveer_chhuiye")) // Draft: Hindi review
+
     // Proposed lines built from recorded fragments (not yet in the copy deck; they need the owner's OK).
 
     /** SENT for the AC (no beep learned, no display): "26 bheja hai. [4 baje band hoga.]" */
@@ -115,12 +121,12 @@ object VoiceLines {
         "do_baar_bheja", "remote_se", "kar_lijiye", "naam", "ko_bata_diya", "ko_khabar_jayegi", "remote_paas_ho_to", "subah",
         "ac_screen_nahi_dikh", "bijli_aa_gayi", "paanch_minute_baad_ac", "pe_chalega", "chup_on", "chup_off", "mic_band_hai",
         "mic_band_isliye", "ek_pal_rukiye", "setup_baaki", "ko_phone_kijiye", "button_battery_kam", "ko_bataiye",
-        "kya_ac_kharab", "ko_batate_rahein", "theek_hai_ab", "ko_kuch_nahi_jayega",
+        "kya_ac_kharab", "ko_batate_rahein", "theek_hai_ab", "ko_kuch_nahi_jayega", "tasveer_chhuiye",
     )
 
     val IDS: Set<String> = setOf(
         "V02", "V02d", "V03", "V04", "V05", "V06", "V07", "V08", "V09", "V10", "V12", "V13", "V14", "V16", "V17", "V18",
-        "V20", "V21", "V22", "V23", "V24", "V25", "V26", "V27", "V28", "V29", "V30",
+        "V20", "V21", "V22", "V23", "V24", "V25", "V26", "V27", "V28", "V29", "V30", "V36",
     )
 
     /** One example of every line, for the registry test and the recording check. */
@@ -133,7 +139,7 @@ object VoiceLines {
             "V10" to v10(false) + v10(true), "V12" to v12(26, Alert.QUEUED) + v12(26, Alert.DELIVERED).takeLast(1),
             "V13" to v13(true), "V14" to v14(), "V16" to v16(), "V17" to v17(26), "V18" to v18(true) + v18(false),
             "V20" to v20(26), "V21" to v21(), "V22" to v22(), "V23" to v23(), "V24" to v24(), "V25" to v25(null) + v25(false),
-            "V26" to v26(), "V27" to v27(), "V28" to v28(), "V29" to v29(), "V30" to v30(),
+            "V26" to v26(), "V27" to v27(), "V28" to v28(), "V29" to v29(), "V30" to v30(), "V36" to pick(),
         )
     }
 }

@@ -24,6 +24,17 @@ object TapOffer {
             else -> Understood.Matched(CommandIntent.AC_ON, mapOf("temp" to AcState.COMFORT.tempC))
         }
 
+    /**
+     * D5: the one question a picture asks. The AC's is the day offer (V02d, the AC alone at 26, at any hour, so it
+     * never touches the TV or fan as the bedtime routine would); the fan's is a speed code, safe to repeat; the TV's
+     * is off at [night] and on by day. A picture only chooses the question: the read-back and the yes still follow.
+     */
+    fun forPick(p: Pick, night: Boolean): Understood.Matched = when (p) {
+        Pick.AC -> Understood.Matched(CommandIntent.AC_ON, mapOf("temp" to AcState.COMFORT.tempC))
+        Pick.FAN -> Understood.Matched(CommandIntent.FAN_ON, emptyMap())
+        Pick.TV -> Understood.Matched(if (night) CommandIntent.TV_OFF else CommandIntent.TV_ON, emptyMap())
+    }
+
     private fun inEvening(t: LocalTime, from: LocalTime): Boolean =
         if (from > MORNING) t >= from || t < MORNING else t >= from && t < MORNING
 }

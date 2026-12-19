@@ -9,6 +9,8 @@ import app.pakka.core.audio.dsp.BeepClassifier
 import app.pakka.core.audio.dsp.BeepTemplate
 import app.pakka.core.input.ConfirmWindow
 import app.pakka.core.input.DockPhase
+import app.pakka.core.input.MissCounter
+import app.pakka.core.input.Pick
 import app.pakka.core.input.TapAction
 import app.pakka.core.input.TapOffer
 import app.pakka.core.ir.AcEncoder
@@ -23,12 +25,14 @@ import app.pakka.core.model.AcState
 import app.pakka.core.model.CommandIntent
 import app.pakka.core.model.DisplayRead
 import app.pakka.core.model.Plan
+import app.pakka.core.model.PlanSource
 import app.pakka.core.model.Step
 import app.pakka.core.night.NightPolicy
 import app.pakka.core.nlu.ClarifyReason
 import app.pakka.core.nlu.Clip
 import app.pakka.core.nlu.IntentGrammar
 import app.pakka.core.nlu.PlanBuilder
+import app.pakka.core.nlu.Routine
 import app.pakka.core.nlu.PlanContext
 import app.pakka.core.nlu.ReadBack
 import app.pakka.core.nlu.ToolCall
@@ -63,6 +67,7 @@ import app.pakka.tv.TvOutcome
 import app.pakka.ui.dock.DeviceGlyph
 import app.pakka.ui.dock.DockUiState
 import app.pakka.ui.dock.ReceiptView
+import app.pakka.ui.dock.bedtimeTileShown
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -113,7 +118,8 @@ class ActionRunner(
     private val offTimer: OffTimer,
     private val listenMs: Long = 4_000,
     private val simulated: Boolean = false,
-    private val eveningFrom: LocalTime = LocalTime.of(20, 0),
+    /** When a press with no words starts offering the bedtime routine (D-26), and the bedtime tile shows (D11). */
+    val eveningFrom: LocalTime = LocalTime.of(20, 0),
     private val rate: RateLimiter = RateLimiter(),
     private val resultHoldMs: Long = 30_000,
     /** How long the receipt line shows after a result (D12); the result itself stays for [resultHoldMs]. */
@@ -130,6 +136,8 @@ class ActionRunner(
     private val soundLevel: suspend (Long) -> Double? = { null },
     /** Chup (FR-PRIV-4): the phone is face down, so the mic and camera are off. */
     private val chup: () -> Boolean = { false },
+    /** D11: the bedtime tile is switched on in Settings (off by default). */
+    private val bedtimeTile: () -> Boolean = { false },
 ) {
     private val requests = Channel<ActionRequest>(Channel.UNLIMITED)
 
@@ -217,7 +225,14 @@ class ActionRunner(
     }
 
     fun submit(r: ActionRequest) {
+        // D5: a press while the pictures are up closes them; the press itself is then queued, so it listens again.
+        if (r == ActionRequest.Tap && _phase.value == DockPhase.PICKING) picked.compareAndSet(null, PickAnswer.Press)
         requests.trySend(r)
+    }
+
+    /** D5: a picture tapped while the pictures are up; the first answer counts. Called from the main thread. */
+    fun pick(p: Pick) {
+        if (_phase.value == DockPhase.PICKING) picked.compareAndSet(null, PickAnswer.Chose(p))
     }
 
     /**
@@ -248,17 +263,47 @@ class ActionRunner(
     /** This request started the display camera; asking for a yes keeps it ready (it stops 15 s after a prepare). */
     private var cameraThisRequest = false
 
+    /**
+     * D6: the AC step that just failed, for 'Phir se'. Set as its Failed screen shows; the next request takes it, and
+     * going idle clears it, so 'Phir se' works only while that screen is up. The result hold's timer clears it too, so
+     * it is taken under [screenLock].
+     */
+    @Volatile
+    private var again: Plan? = null
+
+    /** D5: misses in a row; the second shows the pictures. Only the request queue touches it. */
+    private val misses = MissCounter()
+
+    /** D5: the answer to the pictures: a picture, or a press that closes them. Null until one comes. */
+    private val picked = MutableStateFlow<PickAnswer?>(null)
+
+    private sealed interface PickAnswer {
+        data class Chose(val p: Pick) : PickAnswer
+        data object Press : PickAnswer
+    }
+
     private suspend fun run(r: ActionRequest) {
         // A held result's timer is not stopped here: it only ever returns its own result to idle (showResult), so a
         // request that changes nothing on screen, such as a restore log line, can't leave the result up for good.
         currentReceipt = Receipt()
         val t = TraceLine(clock())
+        val retry = synchronized(screenLock) { again.also { again = null } }
         // The camera settles while the parent speaks; with nothing set up a press opens neither the mic nor the camera (D9).
-        cameraThisRequest = (r == ActionRequest.Tap && !nothingSetUp()) || r == ActionRequest.OffTime
+        cameraThisRequest = ((r == ActionRequest.Tap || r == ActionRequest.Retry || r == ActionRequest.Bedtime) && !nothingSetUp()) ||
+            r == ActionRequest.OffTime
         if (cameraThisRequest) display?.prepare()
         try {
             when (r) {
                 ActionRequest.Tap -> tap(t)
+                // D6: the failed AC step again, through the same read-back, yes, send and verify; with nothing failed
+                // (its screen has gone), a plain press.
+                ActionRequest.Retry -> if (retry != null) {
+                    t.path = "retry"
+                    confirmAndRun(Validation.Ok(retry), null, t)
+                } else {
+                    tap(t)
+                }
+                ActionRequest.Bedtime -> bedtime(t)
                 ActionRequest.OffTime -> offTime(t)
                 is ActionRequest.Typed -> typed(r, t)
                 is ActionRequest.Pairing -> pair(r, t)
@@ -326,6 +371,16 @@ class ActionRunner(
             }
         }
 
+        // D5: words that gave no plan are a miss; the second in a row brings up the pictures. Words that gave a plan
+        // start the count again; silence leaves it alone.
+        if (heard is ListenResult.Heard) {
+            if (MissCounter.isMiss(v)) {
+                if (misses.add(clock()) >= 2) return pick(t)
+            } else {
+                misses.reset()
+            }
+        }
+
         var question: List<Clip>? = null
         if (v == null) {
             // Nothing heard (FR-IN-3), or not understood and no model (V05, then the same offer).
@@ -337,6 +392,68 @@ class ActionRunner(
             question = (v as? Validation.Ok)?.let { offerQuestion(m, it.plan) }
         }
         confirmAndRun(v, question, t)
+    }
+
+    /**
+     * D5, the second miss in a row: the devices set up, as pictures to tap. A picture only chooses which one question
+     * is asked; the read-back and the yes still follow, so a tap sends nothing. With one device set up its question is
+     * asked at once; with none, V05 as before. A press closes the pictures and listens again; with no answer in
+     * [PICK_MS], V04 by day (as for an unanswered question), nothing at night, then idle.
+     */
+    private suspend fun pick(t: TraceLine) {
+        t.path = "pick"
+        val h = home()
+        val choices = buildList {
+            if (h.ac != null) add(Pick.AC)
+            if (h.fan != null) add(Pick.FAN)
+            if (h.tv != null) add(Pick.TV)
+        }
+        val answer: PickAnswer? = when (choices.size) {
+            0 -> {
+                voice.say(VoiceLines.v05())
+                toIdle()
+                return
+            }
+            1 -> {
+                voice.say(VoiceLines.v05())
+                PickAnswer.Chose(choices.single())
+            }
+            else -> {
+                picked.value = null
+                show(DockPhase.PICKING, DockUiState.Picking(choices))
+                // A picture tapped while the line is still playing counts.
+                voice.say(VoiceLines.v05() + VoiceLines.pick())
+                withTimeoutOrNull(PICK_MS) { picked.first { it != null } }
+            }
+        }
+        when (answer) {
+            null -> {
+                if (!isNight()) voice.say(VoiceLines.v04())
+                toIdle()
+            }
+            PickAnswer.Press -> toIdle()
+            is PickAnswer.Chose -> {
+                if (choices.size > 1) {
+                    misses.reset()
+                    t.path = "pick_" + answer.p.name.lowercase()
+                }
+                val m = TapOffer.forPick(answer.p, isNight())
+                val v = PlanBuilder.fromIntent(m, context())
+                val question = if (answer.p == Pick.AC) (v as? Validation.Ok)?.let { offerQuestion(m, it.plan) } else null
+                confirmAndRun(v, question, t)
+            }
+        }
+    }
+
+    /**
+     * D11, the bedtime tile: the bedtime routine for the devices set up, read back in full (what "so raha hoon" gives,
+     * so the parent hears each step that will be sent), then the same yes. No mic opens, and nothing is sent without
+     * the yes.
+     */
+    private suspend fun bedtime(t: TraceLine) {
+        t.path = "bedtime_tile"
+        if (nothingSetUp()) return setupNeeded(t)
+        confirmAndRun(PlanBuilder.fromRoutine(Routine.SLEEP, context()), null, t)
     }
 
     /**
@@ -530,7 +647,7 @@ class ActionRunner(
             }
             result == null && done != null -> announceOther(done)
             result == null -> toIdle()
-            else -> announce(result.first.target, result.second, hour, t)
+            else -> announce(result.first.target, result.second, hour, t, Plan(listOf(result.first), plan.source))
         }
     }
 
@@ -642,7 +759,8 @@ class ActionRunner(
         return true
     }
 
-    private suspend fun announce(target: AcState, level: OutcomeLevel?, hour: Clip.Hour?, t: TraceLine) {
+    /** [failed]: what 'Phir se' sends again if this AC step failed (D6). */
+    private suspend fun announce(target: AcState, level: OutcomeLevel?, hour: Clip.Hour?, t: TraceLine, failed: Plan) {
         val temp = target.tempC
         if (level == null) {
             // Refused by the rate limit (FR-SAFE-4): nothing was sent, so say so; the AC is not at fault.
@@ -652,6 +770,7 @@ class ActionRunner(
         }
         if (level == OutcomeLevel.FAILED) {
             val alert = alerts.raise(FaultType.AC_NOT_RESPONDING, clock())
+            again = failed
             showResult(DockUiState.Failed(if (target.power) DeviceGlyph.AC else DeviceGlyph.AC_OFF))
             val state = alertState(alert)
             voice.say(
@@ -693,6 +812,7 @@ class ActionRunner(
         val speak = night.mayAnnounce(local(), causedByTap = false)
         if (level == OutcomeLevel.FAILED) {
             val alert = alerts.raise(FaultType.AC_NOT_RESPONDING, clock())
+            again = Plan(listOf(Step.AcSet(target)), PlanSource.ROUTINE)
             showResult(DockUiState.Failed(DeviceGlyph.AC_OFF))
             val state = alertState(alert)
             if (speak) voice.say(VoiceLines.offFailed(state, night = false))
@@ -721,8 +841,19 @@ class ActionRunner(
         }
         val speak = night.mayAnnounce(local(), causedByTap = false)
         when (a) {
-            RestoreAction.Announce -> {
+            is RestoreAction.Announce -> {
                 val temp = lastConfirmed?.takeIf { it.power }?.tempC ?: return
+                // D10: the dock says the power is back and the AC will run again, and counts down to the resend; a press
+                // now only stops it (RESTORE means CANCEL). It ends by itself a little after the resend was due, in case
+                // no resend comes (the power went again, for example). Only a screen still in RESTORE goes idle.
+                if (a.resendAtMs > clock()) synchronized(screenLock) {
+                    hold?.cancel()
+                    show(DockPhase.RESTORE, DockUiState.PowerBack(temp, clock(), a.resendAtMs))
+                    hold = scope.launch {
+                        delay(a.resendAtMs - clock() + RESTORE_GRACE_MS)
+                        synchronized(screenLock) { if (_phase.value == DockPhase.RESTORE) toIdle() }
+                    }
+                }
                 if (speak) voice.say(VoiceLines.restoreAnnounce(temp))
             }
             is RestoreAction.Resend -> {
@@ -751,13 +882,26 @@ class ActionRunner(
                     if (speak) voice.say(VoiceLines.v08(s.tempC, null))
                 } else {
                     val alert = alerts.raise(FaultType.POWER_RESTORE_FAILED, clock())
+                    again = Plan(listOf(Step.AcSet(s)), PlanSource.RESTORE)
                     showResult(DockUiState.Failed(DeviceGlyph.AC))
                     val state = alertState(alert)
                     if (speak) voice.say(VoiceLines.v12(s.tempC, state))
                 }
                 restoring = null
             }
-            is RestoreAction.LogOnly -> if (a.why == RestoreAction.LogOnly.Why.RESTARTED_BY_ITSELF && speak) voice.say(VoiceLines.v16())
+            is RestoreAction.LogOnly -> when {
+                // D10: a press stopped the resend. Nothing was sent, so "nothing changed" (a press asked, so it may be
+                // said), and the AC chip no longer claims the setting from before the cut.
+                a.why == RestoreAction.LogOnly.Why.CANCELLED -> {
+                    acShown = null
+                    voice.say(VoiceLines.v04())
+                    toIdle()
+                }
+                else -> {
+                    if (a.why == RestoreAction.LogOnly.Why.RESTARTED_BY_ITSELF && speak) voice.say(VoiceLines.v16())
+                    if (_phase.value == DockPhase.RESTORE) toIdle()
+                }
+            }
             // The restore coordinator opens and closes the mic itself.
             RestoreAction.StartListen, RestoreAction.StopListen -> Unit
         }
@@ -983,7 +1127,10 @@ class ActionRunner(
         ++receiptGen
     }
 
-    private fun toIdle() = show(DockPhase.IDLE, idleState())
+    private fun toIdle() {
+        again = null
+        show(DockPhase.IDLE, idleState())
+    }
 
     /**
      * Idle shows only what the AC confirmed, and the off-time still pending (from the store, so it survives a restart).
@@ -995,7 +1142,11 @@ class ActionRunner(
         val setpoint = ac?.takeIf { it.power }?.tempC
         val acOff = ac?.power == false
         val offAt = offTimer.pendingAt()?.takeIf { it > clock() }
-        return if (isNight()) DockUiState.IdleNight(setpoint, acOff, offAt) else DockUiState.IdleDay(setpoint, offAt, acOff)
+        if (isNight()) return DockUiState.IdleNight(setpoint, acOff, offAt)
+        // D11: the tile only when the bedtime routine has something set up to run (it never uses the set-top box).
+        val canRun = runCatching { home().let { it.ac != null || it.tv != null || it.fan != null } }.getOrDefault(false)
+        val tile = bedtimeTileShown(bedtimeTile(), canRun, night = false, local(), eveningFrom)
+        return DockUiState.IdleDay(setpoint, offAt, acOff, bedtime = tile)
     }
 
     private fun local(): LocalTime = Instant.ofEpochMilli(clock()).atZone(zone).toLocalTime()
@@ -1082,5 +1233,11 @@ class ActionRunner(
         const val COPY_GAP_MS = 100L
         const val ALERT_WAIT_MS = 5_000L
         const val TEST_FAN_LEVEL = 2
+
+        /** D10: how long after the resend was due the power-back screen waits for it before going idle by itself. */
+        const val RESTORE_GRACE_MS = 5_000L
+
+        /** D5: how long the pictures wait for a tap once their line has been said. */
+        const val PICK_MS = 10_000L
     }
 }
