@@ -67,6 +67,7 @@ object SettingsCopy {
     const val NIGHT = "Night"
     const val SETUP_AGAIN = "Set up again"
     const val SETUP_AGAIN_NOTE = "Shows the first-run steps again; what is set up stays until you change it"
+    const val ABOUT_NOTE = "What Pakka does and doesn't, with the words to say to the parent"
     const val DEVELOPER = "Developer"
     const val DEVELOPER_NOTE = "Traces, test tools and the alert server address"
 

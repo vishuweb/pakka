@@ -53,7 +53,7 @@ object GalleryStates {
 
     /** D10: shown 10 s ago, the resend due in 20 s. */
     val powerBack = DockUiState.PowerBack(24, nowMs(false) - 10_000, nowMs(false) + 20_000)
-    val receipt = ReceiptView(micSeconds = 4, frames = 1, networkSends = 0, label = "mic 4 s · 1 frame deleted · nothing sent")
+    val receipt = ReceiptView(micSeconds = 4, frames = 1, networkSends = 0, label = "mic 4 s · 1 photo deleted · nothing sent")
 
     /** (name, state, night) */
     val all: List<Triple<String, DockUiState, Boolean>> = listOf(

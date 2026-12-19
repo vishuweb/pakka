@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -68,7 +70,10 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -84,6 +89,45 @@ import kotlinx.coroutines.flow.first
 /** One action of a screen's bottom bar. [hint] is one line above a disabled main button, saying why it is disabled. */
 @Immutable
 data class PakkaAction(val label: String, val enabled: Boolean = true, val hint: String? = null, val onClick: () -> Unit)
+
+/** S2: the first run's step bar: four parts, [current] is 0-based. */
+@Immutable
+data class StepBarView(val labels: List<String>, val current: Int) {
+    val text: String get() = "Step ${current + 1} of ${labels.size}"
+
+    /** What TalkBack reads for the whole bar: "Step 3 of 4: Stand". */
+    val spoken: String get() = "$text: ${labels[current]}"
+}
+
+/**
+ * S2: one 4 dp pill per part (filled up to the current one), the part names under them (the current one stronger), then
+ * "Step k of 4". One TalkBack node. Nothing moves at rest.
+ */
+@Composable
+fun PakkaStepBar(v: StepBarView) {
+    val c = MaterialTheme.colorScheme
+    val t = MaterialTheme.typography
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clearAndSetSemantics { contentDescription = v.spoken },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            v.labels.indices.forEach { i ->
+                Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(if (i <= v.current) c.primary else c.surfaceContainerHighest))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            v.labels.forEachIndexed { i, l ->
+                Text(
+                    l, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = if (i == v.current) t.labelMedium.copy(fontWeight = FontWeight.SemiBold) else t.labelMedium,
+                    color = if (i == v.current) c.onSurface else c.onSurfaceVariant,
+                )
+            }
+        }
+        Text(v.text, style = t.labelMedium, color = c.onSurfaceVariant)
+    }
+}
 
 /**
  * [main] as the bar shows it. A page that must be read to its end ([readFirst] is the hint saying so) keeps its main
@@ -111,6 +155,7 @@ fun PakkaScreen(
     others: List<PakkaAction> = emptyList(),
     readFirst: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    stepBar: StepBarView? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BackHandler(enabled = onBack != null && backEnabled) { onBack?.invoke() }
@@ -133,6 +178,8 @@ fun PakkaScreen(
                 { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = nav, actions = actions, windowInsets = WindowInsets(0), colors = colors, scrollBehavior = bar,
             )
+            // S2: pinned under the bar, outside the scrolling column.
+            stepBar?.let { PakkaStepBar(it) }
             Column(
                 Modifier.fillMaxWidth().weight(1f)
                     .then(if (scrollable) Modifier.verticalScroll(scroll) else Modifier)

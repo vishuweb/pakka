@@ -3,6 +3,8 @@ package app.pakka.ui.settings
 import android.os.SystemClock
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -25,6 +27,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.pakka.settings.DevUnlock
 import app.pakka.settings.SettingsCopy
+import app.pakka.setup.LaterItem
+import app.pakka.setup.SetupCopy
+import app.pakka.ui.setup.FinishSetupCard
 import app.pakka.ui.theme.PakkaIcons
 import app.pakka.ui.theme.PakkaScreen
 import app.pakka.ui.theme.PakkaTheme
@@ -63,8 +68,17 @@ fun SettingsScreen(
     onClose: () -> Unit,
     now: () -> Long = SystemClock::uptimeMillis,
     onBedtime: (Boolean) -> Unit = {},
+    later: List<LaterItem> = emptyList(),
+    onOpenLater: (LaterItem) -> Unit = {},
+    onSkipLater: (LaterItem) -> Unit = {},
+    onAbout: () -> Unit = {},
 ) {
     PakkaScreen(SettingsCopy.TITLE, onBack = onClose, spacing = 0.dp) {
+        // S3: what is left of the setup, first; it draws nothing once every row is done or skipped.
+        if (later.isNotEmpty()) {
+            FinishSetupCard(later, onOpenLater, onSkipLater)
+            Spacer(Modifier.height(8.dp))
+        }
         SettingsRow(PakkaIcons.AcUnit, SettingsCopy.AC, view.ac, onAc)
         SettingsRow(PakkaIcons.Notifications, SettingsCopy.ALERTS, view.alerts, onAlerts)
         SettingsRow(PakkaIcons.Visibility, SettingsCopy.DISPLAY, view.display, onDisplay)
@@ -73,6 +87,7 @@ fun SettingsScreen(
         SwitchRow(PakkaIcons.Bedtime, SettingsCopy.BEDTIME, view.bedtime, view.bedtimeDetail, view.bedtimeOn, onBedtime)
         // Not a page to come back from: the setup steps take over until they finish.
         SettingsRow(PakkaIcons.RestartAlt, SettingsCopy.SETUP_AGAIN, SettingsCopy.SETUP_AGAIN_NOTE, onSetupAgain, chevron = false)
+        SettingsRow(PakkaIcons.Info, SetupCopy.ABOUT_TITLE, SettingsCopy.ABOUT_NOTE, onAbout)
         if (view.developer) SettingsRow(PakkaIcons.Code, SettingsCopy.DEVELOPER, SettingsCopy.DEVELOPER_NOTE, onDeveloper)
         val unlock = remember { DevUnlock() }
         var note by remember { mutableStateOf<String?>(null) }

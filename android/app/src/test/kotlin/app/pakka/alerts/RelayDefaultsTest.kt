@@ -32,9 +32,9 @@ class RelayDefaultsTest {
 
     @Test
     fun theBotNameLosesItsAt() {
-        assertEquals("PakkaAlertBot", RelayDefaults.pickBot("@PakkaAlertBot", ""))
-        assertEquals("PakkaAlertBot", RelayDefaults.pickBot(null, "PakkaAlertBot"))
-        assertEquals("PakkaAlertBot", RelayDefaults.pickBot(null, "@PakkaAlertBot"))
+        assertEquals("ExampleHomeBot", RelayDefaults.pickBot("@ExampleHomeBot", ""))
+        assertEquals("ExampleHomeBot", RelayDefaults.pickBot(null, "ExampleHomeBot"))
+        assertEquals("ExampleHomeBot", RelayDefaults.pickBot(null, "@ExampleHomeBot"))
         assertNull(RelayDefaults.pickBot(" ", ""))
     }
 
@@ -48,7 +48,7 @@ class RelayDefaultsTest {
         assertEquals(at, RelayDefaults.inEffect(at, null, "https://new.example"), "a rebuild with another address")
         assertEquals(at, RelayDefaults.inEffect(at, null, ""), "a build with no address at all")
         assertEquals(at, RelayDefaults.inEffect(at, "https://mine.example", built))
-        assertEquals("PakkaAlertBot", RelayDefaults.inEffectBot("@PakkaAlertBot", null, "OtherAlertBot"))
+        assertEquals("ExampleHomeBot", RelayDefaults.inEffectBot("@ExampleHomeBot", null, "OtherAlertBot"))
     }
 
     @Test
@@ -70,15 +70,15 @@ class RelayDefaultsTest {
     fun plainHttpOnlyToTheLan() {
         assertNotNull(RelaySetup.problem("http://relay.example", "", registered = false))
         assertNull(RelaySetup.problem("http://192.168.1.5:8787", "", registered = false))
-        assertNull(RelaySetup.problem("https://relay.example", "PakkaAlertBot", registered = false))
+        assertNull(RelaySetup.problem("https://relay.example", "ExampleHomeBot", registered = false))
         assertNull(RelaySetup.problem("", "", registered = false), "blank means the build's own values")
         assertNotNull(RelaySetup.problem("", "Pakka Bot", registered = false))
-        assertNull(RelaySetup.problem("", "@PakkaAlertBot", registered = false), "a leading @ is dropped when saved")
+        assertNull(RelaySetup.problem("", "@ExampleHomeBot", registered = false), "a leading @ is dropped when saved")
     }
 
     @Test
     fun botNamesFollowTelegramsRule() {
-        assertTrue(RelaySetup.botOk("PakkaAlertBot"))
+        assertTrue(RelaySetup.botOk("ExampleHomeBot"))
         assertTrue(RelaySetup.botOk("pakka_alerts_bot"))
         assertFalse(RelaySetup.botOk("abot"), "shorter than 5")
         assertFalse(RelaySetup.botOk("Pakka Bot"))

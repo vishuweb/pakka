@@ -69,6 +69,7 @@ fun DrillScreen(passed: Boolean?, state: DrillCheck.Result?, onStart: () -> Unit
     PakkaScreen("Power-cut check", onBack = onClose, main = main?.let(::action), others = listOfNotNull(other?.let(::action))) {
         val t = MaterialTheme.typography
         Text(SetupCopy.DRILL_HOW, t.bodyLarge, c.inkSoft)
+        Text(SetupCopy.DRILL_MIC, t.bodyMedium, c.inkSoft)
         SwitchboardPicture(v.switchOn, v.hint, Modifier.align(Alignment.CenterHorizontally))
         v.steps.forEach { StepRow(it) }
         // One live region for the whole check, carrying the note's words itself: TalkBack reads a region whose words

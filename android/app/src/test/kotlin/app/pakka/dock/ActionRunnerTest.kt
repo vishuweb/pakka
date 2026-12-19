@@ -1354,7 +1354,7 @@ class ActionRunnerTest {
         assertTrue(DockUiState.Verified(26) in r.states)
         val receipt = assertNotNull(r.runner.receipt.value)
         assertEquals(28, receipt.frames)
-        assertTrue("28 frames deleted, 2 saved" in receipt.label, receipt.label)
+        assertTrue("28 photos deleted, 2 saved" in receipt.label, receipt.label)
         assertTrue(d.finishes >= 1)
     }
 

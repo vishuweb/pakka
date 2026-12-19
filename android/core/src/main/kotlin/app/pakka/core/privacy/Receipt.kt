@@ -1,7 +1,7 @@
 package app.pakka.core.privacy
 
 /**
- * FR-PRIV-1: what one action used, for the receipt rail ("mic 4 s · 1 frame deleted · nothing sent").
+ * FR-PRIV-1: what one action used, for the receipt rail ("mic 4 s · 1 photo deleted · nothing sent").
  * Mic time is rounded up, so the receipt never says less than the mic was open.
  */
 class Receipt {
@@ -41,7 +41,7 @@ class Receipt {
     }
 
     fun line(): String {
-        val f = (if (frames == 1) "1 frame deleted" else "$frames frames deleted") + if (framesSaved > 0) ", $framesSaved saved" else ""
+        val f = (if (frames == 1) "1 photo deleted" else "$frames photos deleted") + if (framesSaved > 0) ", $framesSaved saved" else ""
         val s = when (networkSends) {
             0 -> "nothing sent"
             1 -> "1 alert sent"

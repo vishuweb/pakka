@@ -7,6 +7,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.edit
+import app.pakka.alerts.AlertsCopy
 import app.pakka.alerts.AlertSender
 import app.pakka.alerts.AlertSettings
 import app.pakka.alerts.HomeLabel
@@ -72,6 +73,7 @@ import app.pakka.schedule.PrefsOffTimeStore
 import app.pakka.settings.DevOptionsStore
 import app.pakka.settings.PrefsDevOptions
 import app.pakka.setup.PrefsSetupStore
+import app.pakka.setup.FinishLater
 import app.pakka.setup.SetupChecklist
 import app.pakka.setup.SetupStore
 import app.pakka.speech.ListenResult
@@ -278,6 +280,25 @@ class AppContainer(val context: Context) {
         approvedAlerts = alertSettings.allowed.size,
     )
 
+    /** S3: there is an AC to run: a paired one, or the virtual AC in demo mode. */
+    fun acReady() = pairedStore.load() != null || demoMode
+
+    /** S3: what the 'Finish setting up' card and the finish page's tiles count. Stored state only. */
+    fun laterFacts(): FinishLater.Facts {
+        val picked = listOf(devices.tv() to devices.tvTested(), devices.stb() to devices.stbTested(), devices.fan() to devices.fanTested())
+            .filter { it.first != null }
+        return FinishLater.Facts(
+            acReady = acReady(),
+            devicesPicked = picked.size,
+            devicesUntested = picked.count { !it.second },
+            displayAvailable = !demoMode,
+            displaySetUp = displayReader.isSetUp(),
+            alertsOn = alertSettings.account() != null,
+            drill = powerDrill.passed(),
+            skipped = setup.skipped(),
+        )
+    }
+
     /** The AC the runner sends to: the paired (or forced) family; in demo mode with none, the virtual AC's default. */
     private fun home(): Home {
         val p = pairedStore.load()
@@ -363,11 +384,11 @@ class AppContainer(val context: Context) {
 
     /** Alerts screen: the parent's tap. The relay is told first; the phone changes only if the relay took it. */
     suspend fun setAllowed(types: Set<FaultType>): String = withContext(Dispatchers.IO) {
-        val homeId = alertSettings.account()?.registration?.homeId ?: return@withContext "Register first."
-        if (!relay.putConsent(homeId, types)) return@withContext "The relay didn't take the change; nothing changed. Try again."
+        val homeId = alertSettings.account()?.registration?.homeId ?: return@withContext AlertsCopy.REGISTER_FIRST
+        if (!relay.putConsent(homeId, types)) return@withContext AlertsCopy.NOT_TAKEN
         alertSettings.allowed = types
         alertSender.drain()
-        "Saved."
+        AlertsCopy.SAVED
     }
 
     /** Alerts off: the relay deletes the home (best effort), the phone forgets it, and what waits is dropped. */
@@ -375,7 +396,7 @@ class AppContainer(val context: Context) {
         val deleted = alertSettings.account()?.registration?.homeId?.let { relay.deleteHome(it) } ?: true
         alertSettings.clear()
         alertSender.drain()
-        if (deleted) "Alerts are off. Nothing is sent." else "Alerts are off on this phone and nothing is sent. The relay couldn't be reached to delete this home."
+        if (deleted) AlertsCopy.OFF else AlertsCopy.OFF_NOT_DELETED
     }
 
     /** A10 Steps 2–3: power-cut recovery, on only after the setup drill passed (FR-PWR-6). */

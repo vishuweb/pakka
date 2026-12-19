@@ -109,7 +109,7 @@ fun AlertTypes(label: HomeLabel, allowed: Set<FaultType>, enabled: Boolean, onCh
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(headline(type, label), t.titleMedium)
                         Text(a.line, t.bodyMedium)
-                        Text(a.english + if (a.raisedYet) "" else " (not raised by this build yet)", t.bodySmall, c.inkSoft)
+                        Text(a.english + if (a.raisedYet) "" else " (Pakka doesn't send this one yet)", t.bodySmall, c.inkSoft)
                     }
                     Choice("Haan", on, enabled) { onChange(type, true) }
                     Choice("Nahi", !on, enabled) { onChange(type, false) }

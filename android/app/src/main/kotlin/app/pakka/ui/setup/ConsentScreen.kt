@@ -156,7 +156,7 @@ fun ConsentScreen(
             AlertTypes(account.label, view.allowed, enabled = !busy) { type, on ->
                 act { onAllowed(if (on) view.allowed + type else view.allowed - type)?.also { if (!ConsentCopy.ok(it)) feel(Feel.FAIL) } }
             }
-            if (view.waiting > 0) Text("${view.waiting} alert(s) waiting on the phone for the relay.", t.bodyMedium, c.inkSoft)
+            if (view.waiting > 0) Text("${view.waiting} alert(s) waiting on this phone to be sent.", t.bodyMedium, c.inkSoft)
         }
         note?.let { Text(it, t.bodyMedium, if (ConsentCopy.ok(it)) c.ink else c.fault) }
     }
@@ -174,8 +174,8 @@ fun ConsentScreen(
 private fun Text(text: String, style: TextStyle = MaterialTheme.typography.bodyLarge, color: Color = SetupColors.ink) = PakkaText(text, style, color)
 
 private val previewView = AlertsView(
-    "https://relay.example", "PakkaAlertBot",
-    RelayAccount(HomeLabel.MAA, Registration("h1", "t", "K7PX2M9Q", "https://relay.example/c/x")),
+    "https://alerts.example", "ExampleHomeBot",
+    RelayAccount(HomeLabel.MAA, Registration("h1", "t", "K7PX2M9Q", "https://alerts.example/c/x")),
     setOf(FaultType.AC_NOT_RESPONDING), waiting = 0,
 )
 

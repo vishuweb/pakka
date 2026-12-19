@@ -55,6 +55,7 @@ import app.pakka.ui.theme.PakkaCard
 import app.pakka.ui.theme.PakkaChipRow
 import app.pakka.ui.theme.PakkaMotion
 import app.pakka.ui.theme.PakkaScreen
+import app.pakka.ui.theme.StepBarView
 import app.pakka.ui.theme.PakkaTheme
 import app.pakka.ui.theme.SetupColors
 import kotlinx.coroutines.launch
@@ -97,6 +98,7 @@ fun PairingScreen(
     onStop: () -> Unit,
     onClose: () -> Unit,
     doneLabel: String = "Next",
+    stepBar: StepBarView? = null,
 ) {
     val c = SetupColors
     var started by remember { mutableStateOf(false) }
@@ -139,12 +141,12 @@ fun PairingScreen(
     } else null
     val others = listOfNotNull(PakkaAction("Stop pairing", onClick = onStop).takeIf { bar == PairingBar.STOP })
 
-    PakkaScreen("Pair the AC", onBack = onClose, backEnabled = !started, spacing = 12.dp, main = main, others = others) {
+    PakkaScreen("Pair the AC", onBack = onClose, backEnabled = !started, spacing = 12.dp, main = main, others = others, stepBar = stepBar) {
         val t = MaterialTheme.typography
         when {
             !started -> {
-                if (!canSend) Text("This phone has no IR emitter, so it can pair only the virtual AC in demo mode.", t.bodyMedium, c.fault)
-                if (demo) Text("Demo: the virtual AC hides a random family, and pairing has to find it.", t.bodyMedium, c.inkSoft)
+                if (!canSend) Text("This phone can't work as a remote, so it can pair only the virtual AC in demo mode.", t.bodyMedium, c.fault)
+                if (demo) Text("Demo: the virtual AC acts like a random AC brand, and pairing has to find which one.", t.bodyMedium, c.inkSoft)
                 Text("AC brand", t.titleMedium)
                 Chips(BRANDS.map { it.first }, BRANDS.indexOfFirst { it.second == brand }) { brand = BRANDS[it].second }
                 Text("Is the AC on now?", t.titleMedium)

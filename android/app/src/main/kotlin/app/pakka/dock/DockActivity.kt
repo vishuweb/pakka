@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -47,6 +49,7 @@ import app.pakka.alerts.HomeLabel
 import app.pakka.camera.CropSetup
 import app.pakka.camera.DisplayCamera
 import app.pakka.camera.settings
+import app.pakka.core.input.DockPhase
 import app.pakka.core.input.TapGate
 import app.pakka.core.ir.Encoders
 import app.pakka.core.ir.fan.FanEncoders
@@ -61,25 +64,32 @@ import app.pakka.pairing.BeepCalibration
 import app.pakka.settings.DevOptions
 import app.pakka.settings.SettingsCopy
 import app.pakka.settings.SettingsStatus
+import app.pakka.setup.FinishLater
+import app.pakka.setup.LaterItem
+import app.pakka.setup.SetupBar
+import app.pakka.setup.SetupCopy
 import app.pakka.setup.SetupFlow
 import app.pakka.setup.SetupStep
+import app.pakka.setup.TryOutcome
 import app.pakka.ui.debug.DebugInfo
 import app.pakka.ui.debug.DebugOverlay
 import app.pakka.ui.dock.DockScreen
 import app.pakka.ui.dock.StatesGallery
+import app.pakka.ui.settings.SettingsScreen
+import app.pakka.ui.settings.SettingsView
+import app.pakka.ui.setup.AboutScreen
 import app.pakka.ui.setup.AlertsView
 import app.pakka.ui.setup.ConsentScreen
 import app.pakka.ui.setup.CropScreen
 import app.pakka.ui.setup.DeviceSetup
 import app.pakka.ui.setup.DeviceSetupActions
+import app.pakka.ui.setup.DevicesScreen
 import app.pakka.ui.setup.DrillScreen
 import app.pakka.ui.setup.LocalMicOpen
 import app.pakka.ui.setup.MicDisclosure
 import app.pakka.ui.setup.PairingScreen
 import app.pakka.ui.setup.SetupWizard
 import app.pakka.ui.setup.whoSaysHaan
-import app.pakka.ui.settings.SettingsScreen
-import app.pakka.ui.settings.SettingsView
 import app.pakka.ui.theme.DayDock
 import app.pakka.ui.theme.NightDock
 import app.pakka.ui.theme.PakkaTheme
@@ -208,6 +218,12 @@ class DockActivity : ComponentActivity() {
                     var start by remember { mutableStateOf(SetupFlow.start(container.setup.done(), micGranted.value)) }
                     var setupStep by rememberSaveable { mutableStateOf(SetupStep.ABOUT) }
                     var devices by remember { mutableStateOf(deviceSetup()) }
+                    var devicesOpen by remember { mutableStateOf(false) }
+                    var aboutOpen by remember { mutableStateOf(false) }
+                    // S3: what is left of the setup, for Settings' card and the finish page's tiles.
+                    var later by remember { mutableStateOf(FinishLater.left(container.laterFacts())) }
+                    // S8: what the try on the wizard's TRY page showed; cleared by 'Set up again'.
+                    var tried by remember { mutableStateOf<TryOutcome?>(null) }
                     var alertsView by remember { mutableStateOf<AlertsView?>(null) }
                     var irInfo by remember { mutableStateOf(irInfo()) }
                     var galleryOpen by remember { mutableStateOf(gallery) }
@@ -218,7 +234,37 @@ class DockActivity : ComponentActivity() {
                         traces = container.traceFile.recent()
                         info = debugInfo()
                         settings = settingsView()
+                        later = FinishLater.left(container.laterFacts())
                         container.runner.refreshIdle()
+                    }
+                    val deviceActions = remember {
+                        object : DeviceSetupActions {
+                            val store = container.devices
+                            override fun pickTv(id: String?) { store.setTv(id); devices = deviceSetup() }
+                            override fun pickStb(id: String?) { store.setStb(id); devices = deviceSetup() }
+                            override fun pickFan(id: String?) { store.setFan(id); devices = deviceSetup() }
+                            override fun favourite(slot: Int, digits: String?) { store.setFavourite(slot, digits); devices = deviceSetup() }
+                            override fun test(device: TestDevice) = container.runner.submit(ActionRequest.DeviceTest(device))
+                            override fun tested(device: TestDevice, ok: Boolean) {
+                                when (device) {
+                                    TestDevice.TV -> store.setTvTested(ok)
+                                    TestDevice.STB -> store.setStbTested(ok)
+                                    TestDevice.FAN -> store.setFanTested(ok)
+                                }
+                                devices = deviceSetup()
+                            }
+                            override fun fanBeeps(beeps: Boolean) { store.setFanBeeps(beeps); devices = deviceSetup() }
+                        }
+                    }
+                    // S3: each later item opens the screen that sets it up; closing it refreshes what is left.
+                    val openLater: (LaterItem) -> Unit = { item ->
+                        when (item) {
+                            LaterItem.AC -> pairingOpen = true
+                            LaterItem.DEVICES -> devicesOpen = true
+                            LaterItem.DISPLAY -> cropOpen = true
+                            LaterItem.ALERTS -> { alertsView = alertsView(); alertsOpen = true }
+                            LaterItem.POWER_CUT -> drillOpen = true
+                        }
                     }
                     when {
                         galleryOpen -> Box {
@@ -274,6 +320,8 @@ class DockActivity : ComponentActivity() {
                                 defaultLabel = container.setup.profile()?.label ?: HomeLabel.MAA,
                             )
                         }
+                        aboutOpen -> AboutScreen(onClose = { aboutOpen = false })
+                        devicesOpen -> DevicesScreen(devices, deviceActions) { devicesOpen = false; refresh() }
                         pairingOpen -> {
                             val progress by container.pairing.progress.collectAsState()
                             PairingScreen(
@@ -285,6 +333,8 @@ class DockActivity : ComponentActivity() {
                                 onClose = { pairingOpen = false; refresh() },
                                 // P1: from Settings the result's button closes back to it; in the wizard it moves on.
                                 doneLabel = if (settingsOpen) "Done" else "Next",
+                                // S2: in the first run, pairing is part 4 of 4.
+                                stepBar = if (!settingsOpen && start == SetupFlow.Start.WIZARD) SetupBar.of(SetupStep.AC) else null,
                             )
                         }
                         developerOpen -> DebugOverlay(
@@ -332,6 +382,8 @@ class DockActivity : ComponentActivity() {
                             onPowerCut = { drillOpen = true },
                             onSetupAgain = {
                                 container.setup.reset()
+                                tried = null
+                                later = FinishLater.left(container.laterFacts())
                                 setupStep = SetupStep.ABOUT
                                 start = SetupFlow.Start.WIZARD
                                 settingsOpen = false
@@ -344,37 +396,51 @@ class DockActivity : ComponentActivity() {
                                 container.runner.refreshIdle()
                                 settings = settingsView()
                             },
+                            later = later,
+                            onOpenLater = openLater,
+                            onSkipLater = { container.setup.skip(it); refresh() },
+                            onAbout = { aboutOpen = true },
                         )
-                        start == SetupFlow.Start.WIZARD -> SetupWizard(
-                            step = setupStep, onStep = { setupStep = it },
-                            micGranted = micGranted.value, micAnswers = micAnswers.intValue, profile = container.setup.profile(),
-                            onAskMic = { askMic.launch(Manifest.permission.RECORD_AUDIO) },
-                            onProfile = { container.setup.save(it) },
-                            onPair = { pairingOpen = true },
-                            onCrop = { cropOpen = true },
-                            onAlerts = { alertsView = alertsView(); alertsOpen = true },
-                            onDrill = { drillOpen = true },
-                            devices = devices,
-                            onDevices = object : DeviceSetupActions {
-                                val store = container.devices
-                                override fun pickTv(id: String?) { store.setTv(id); devices = deviceSetup() }
-                                override fun pickStb(id: String?) { store.setStb(id); devices = deviceSetup() }
-                                override fun pickFan(id: String?) { store.setFan(id); devices = deviceSetup() }
-                                override fun favourite(slot: Int, digits: String?) { store.setFavourite(slot, digits); devices = deviceSetup() }
-                                override fun test(device: TestDevice) = container.runner.submit(ActionRequest.DeviceTest(device))
-                                override fun tested(device: TestDevice, ok: Boolean) {
-                                    when (device) {
-                                        TestDevice.TV -> store.setTvTested(ok)
-                                        TestDevice.STB -> store.setStbTested(ok)
-                                        TestDevice.FAN -> store.setFanTested(ok)
+                        start == SetupFlow.Start.WIZARD -> {
+                            // S8: the TRY page embeds the real dock: same runner, same key router, same yes press.
+                            val ui by vm.ui.collectAsState()
+                            val night by vm.night.collectAsState()
+                            val receipt by vm.receipt.collectAsState()
+                            val phase by container.runner.phase.collectAsState()
+                            val demoAc = if (demo) container.virtualAc.state.collectAsState().value else null
+                            val demoUnplugged = demo && container.virtualAc.unplugged.collectAsState().value
+                            LaunchedEffect(ui, setupStep) { if (setupStep == SetupStep.TRY) tried = TryOutcome.next(tried, ui) }
+                            SetupWizard(
+                                step = setupStep,
+                                onStep = {
+                                    setupStep = it
+                                    // S3: reaching the finish page finishes setup; if the app is killed there, the dock opens next.
+                                    if (it == SetupStep.FINISH) container.setup.finish(System.currentTimeMillis())
+                                },
+                                micGranted = micGranted.value, micAnswers = micAnswers.intValue, profile = container.setup.profile(),
+                                onAskMic = { askMic.launch(Manifest.permission.RECORD_AUDIO) },
+                                onProfile = { container.setup.save(it) },
+                                onPair = { pairingOpen = true },
+                                acReady = container.acReady(),
+                                acName = container.pairedStore.load()?.id?.let { SetupCopy.acName(it) },
+                                demo = demo,
+                                later = later,
+                                onOpenLater = openLater,
+                                tryDock = { m ->
+                                    Box(m.clip(MaterialTheme.shapes.extraLarge)) {
+                                        DockScreen(
+                                            ui, night = night, receipt = receipt, onTalkAreaTap = { router.onTalkArea() },
+                                            onTalkAreaDown = { router.onTalkAreaDown() }, onSettingsHold = null, demoAc = demoAc,
+                                            demoUnplugged = demoUnplugged, onRetry = { router.onRetry() }, onPick = { router.onPick(it) },
+                                            onBedtimeTap = { router.onTile() },
+                                        )
                                     }
-                                    devices = deviceSetup()
-                                }
-                                override fun fanBeeps(beeps: Boolean) { store.setFanBeeps(beeps); devices = deviceSetup() }
-                            },
-                            checklist = { container.setupChecklist(micGranted.value) },
-                            onFinish = { container.setup.finish(System.currentTimeMillis()); start = SetupFlow.Start.DOCK; refresh() },
-                        )
+                                },
+                                tried = tried,
+                                tryBackEnabled = phase == DockPhase.IDLE || phase == DockPhase.RESULT || phase == DockPhase.SETUP_NEEDED,
+                                onFinish = { start = SetupFlow.Start.DOCK; refresh() },
+                            )
+                        }
                         start == SetupFlow.Start.MIC_ONLY -> MicDisclosure(
                             micAnswers = micAnswers.intValue,
                             onAskMic = { askMic.launch(Manifest.permission.RECORD_AUDIO) },
