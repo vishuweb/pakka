@@ -88,11 +88,14 @@ object SetupChecklist {
 
     data class Item(val label: String, val state: State, val note: String)
 
-    /** [ac]: the paired or forced family; [drill]: the power-cut check's result, null if never run. */
+    /**
+     * [ac]: the paired or forced family; [drill]: the power-cut check's result, null if never run; [alerts]: the home is
+     * registered for alerts; [approvedAlerts]: the alert types the parent said Haan to.
+     */
     fun items(
         mic: Boolean, ac: String?, demo: Boolean, crop: Boolean, tv: String?, tvTested: Boolean,
         fan: String?, fanTested: Boolean, drill: Boolean?, alerts: Boolean,
-        stb: String?, stbTested: Boolean, favourites: Int,
+        stb: String?, stbTested: Boolean, favourites: Int, approvedAlerts: Int = 0,
     ): List<Item> = listOf(
         if (mic) Item("Microphone", State.DONE, "on")
         else Item("Microphone", State.MISSING, "off: presses still work, but nothing is heard"),
@@ -113,7 +116,12 @@ object SetupChecklist {
             false -> Item("Power-cut check", State.MISSING, "failed: power-cut recovery stays off")
             null -> Item("Power-cut check", State.OFF, "not done: power-cut recovery stays off")
         },
-        if (alerts) Item("Alerts", State.DONE, "on") else Item("Alerts", State.OFF, "off: a talking remote only"),
+        when {
+            !alerts -> Item("Alerts", State.OFF, "off: a talking remote only")
+            // Registered, but no Haan yet, so nothing is sent (phone test, 19 Dec: the list said "on").
+            approvedAlerts <= 0 -> Item("Alerts", State.MISSING, "registered, but no alert is on yet: open Alerts, and the parent taps Haan")
+            else -> Item("Alerts", State.DONE, "on for $approvedAlerts kind" + if (approvedAlerts == 1) "" else "s")
+        },
     )
 
     private fun device(label: String, id: String?, tested: Boolean, none: String) = when {

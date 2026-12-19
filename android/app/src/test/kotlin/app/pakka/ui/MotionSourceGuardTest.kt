@@ -65,7 +65,12 @@ class MotionSourceGuardTest {
     fun motionIsTimedByAnimationSpecsOnly() {
         val delays = kt("ui/dock").filter { it.readText().contains("delay(") }.map { it.name }.toSet()
         assertTrue(delays.all { it == "DockScreen.kt" || it == "StatesGallery.kt" }, "$delays")
-        assertEquals(emptyList(), offenders(kt("ui"), "withFrameNanos", "withFrameMillis"))
+        // The one frame loop is the settings hold ring (O2). It shows how long a top corner has been held, which is
+        // time information and stays on the real clock (motion plan rule 3), and it runs only while a corner is held.
+        val frameLoops = kt("ui").filter { Regex("withFrame(Nanos|Millis)").containsMatchIn(it.readText()) }.map { it.name }
+        assertEquals(listOf("DockScreen.kt"), frameLoops)
+        val dock = File(main, "ui/dock/DockScreen.kt").readText()
+        assertTrue(Regex("""LaunchedEffect\(holdAt\)""").containsMatchIn(dock), "the ring's loop starts only with a held corner")
         assertEquals(emptyList(), offenders(all(), "ValueAnimator"))
         for (f in listOf("dock/ActionRunner.kt", "dock/DockViewModel.kt")) {
             assertTrue(!File(main, f).readText().contains("import androidx.compose.animation"), f)

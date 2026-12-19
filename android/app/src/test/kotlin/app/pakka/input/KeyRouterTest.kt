@@ -159,6 +159,51 @@ class KeyRouterTest {
         assertEquals(listOf(TapAction.YES, TapAction.YES), actions)
     }
 
+    /**
+     * O2 + D2: the talk area taps on release, however long the press, so a press is judged by when it went down. One
+     * that went down while the read-back was still being said is no yes, even if it lifts inside the yes window.
+     */
+    @Test
+    fun aTalkAreaPressThatWentDownInTheReadBackIsNoYes() {
+        val t = now
+        phase = DockPhase.READBACK
+        router.onTalkAreaDown()
+        phase = DockPhase.ASKING
+        now = t + 3_000
+        assertTrue(router.onTalkArea(), "consumed")
+        assertEquals(emptyList(), actions, "lifted in the yes window, but pressed during the read-back")
+        now = t + 3_500
+        router.onTalkAreaDown()
+        router.onTalkArea()
+        assertEquals(emptyList(), actions, "0.5 s after the ignored press: too soon for a yes")
+        now = t + 5_000
+        router.onTalkAreaDown()
+        router.onTalkArea()
+        assertEquals(listOf(TapAction.YES), actions, "a fresh press in the yes window, 1.5 s after the last one")
+    }
+
+    @Test
+    fun aTalkAreaPressInTheYesWindowIsAYes() {
+        phase = DockPhase.ASKING
+        router.onTalkAreaDown()
+        now += 800
+        router.onTalkArea()
+        assertEquals(listOf(TapAction.YES), actions)
+    }
+
+    /** A press that never became a tap (the settings hold took it) leaves nothing behind for the next one. */
+    @Test
+    fun onlyTheLatestPressDownCounts() {
+        phase = DockPhase.READBACK
+        router.onTalkAreaDown()
+        phase = DockPhase.ASKING
+        now += 2_000
+        router.onTalkAreaDown()
+        now += 300
+        router.onTalkArea()
+        assertEquals(listOf(TapAction.YES), actions)
+    }
+
     @Test
     fun theTalkAreaSharesTheGate() {
         assertTrue(router.onTalkArea())

@@ -104,7 +104,7 @@ class SetupTest {
         val all = SetupChecklist.items(
             mic = true, ac = "LG", demo = false, crop = true, tv = "LG_TV", tvTested = true,
             fan = "ATOMBERG_FAN", fanTested = true, drill = true, alerts = true,
-            stb = "TATA_PLAY", stbTested = true, favourites = 3,
+            stb = "TATA_PLAY", stbTested = true, favourites = 3, approvedAlerts = 2,
         )
         assertTrue(all.all { it.state == SetupChecklist.State.DONE }, "$all")
         assertEquals(listOf("Microphone", "AC", "Display check", "TV", "Set-top box", "Fan", "Power-cut check", "Alerts"), all.map { it.label })
@@ -131,6 +131,22 @@ class SetupTest {
         ).associate { it.label to it.state }
         assertEquals(SetupChecklist.State.DONE, demo["AC"], "demo mode runs the virtual AC")
         assertEquals(SetupChecklist.State.OFF, demo["Power-cut check"], "not done: recovery stays off")
+    }
+
+    /** Phone test, 19 Dec: the home was registered but no alert type approved, and the list said "on". */
+    @Test
+    fun registeredWithNoAlertApprovedIsStillToDo() {
+        fun alerts(registered: Boolean, approved: Int) = SetupChecklist.items(
+            mic = true, ac = "LG", demo = false, crop = false, tv = null, tvTested = false,
+            fan = null, fanTested = false, drill = null, alerts = registered,
+            stb = null, stbTested = false, favourites = 0, approvedAlerts = approved,
+        ).first { it.label == "Alerts" }
+        val none = alerts(registered = true, approved = 0)
+        assertEquals(SetupChecklist.State.MISSING, none.state)
+        assertTrue("no alert is on yet" in none.note && "Haan" in none.note, none.note)
+        assertEquals(SetupChecklist.Item("Alerts", SetupChecklist.State.DONE, "on for 1 kind"), alerts(registered = true, approved = 1))
+        assertEquals("on for 3 kinds", alerts(registered = true, approved = 3).note)
+        assertEquals(SetupChecklist.State.OFF, alerts(registered = false, approved = 0).state)
     }
 
     @Test

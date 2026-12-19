@@ -15,13 +15,16 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import app.pakka.ui.theme.mm
 
-/** A QR code for the child's phone. Dark modules on a light quiet zone, so any camera reads it. */
+/**
+ * A QR code for the child's phone. Dark modules on a light quiet zone, so any camera reads it. [description] is what
+ * TalkBack reads: the dock's setup code by default, the alerts screen passes its own.
+ */
 @Composable
-fun QrCode(text: String, sizeMm: Float, modifier: Modifier = Modifier) {
+fun QrCode(text: String, sizeMm: Float, modifier: Modifier = Modifier, description: String = "setup code") {
     val matrix = remember(text) {
         QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 4))
     }
-    Canvas(modifier.size(mm(sizeMm)).semantics { contentDescription = "setup code" }) {
+    Canvas(modifier.size(mm(sizeMm)).semantics { contentDescription = description }) {
         drawRect(Color.White)
         val cell = size.width / matrix.width
         for (y in 0 until matrix.height) for (x in 0 until matrix.width) {

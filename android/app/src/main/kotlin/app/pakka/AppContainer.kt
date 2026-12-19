@@ -13,6 +13,7 @@ import app.pakka.alerts.HomeLabel
 import app.pakka.alerts.QueueStore
 import app.pakka.alerts.RelayAccount
 import app.pakka.alerts.RelayClient
+import app.pakka.alerts.RelaySetup
 import app.pakka.alerts.RelayUrl
 import app.pakka.audio.AndroidRecorder
 import app.pakka.audio.AudioHub
@@ -66,6 +67,8 @@ import app.pakka.privacy.ChupSensor
 import app.pakka.schedule.AndroidAlarms
 import app.pakka.schedule.OffTimeScheduler
 import app.pakka.schedule.PrefsOffTimeStore
+import app.pakka.settings.DevOptionsStore
+import app.pakka.settings.PrefsDevOptions
 import app.pakka.setup.PrefsSetupStore
 import app.pakka.setup.SetupChecklist
 import app.pakka.setup.SetupStore
@@ -270,6 +273,7 @@ class AppContainer(val context: Context) {
         drill = powerDrill.passed(),
         alerts = alertSettings.account() != null,
         stb = devices.stb(), stbTested = devices.stbTested(), favourites = devices.favourites().size,
+        approvedAlerts = alertSettings.allowed.size,
     )
 
     /** The AC the runner sends to: the paired (or forced) family; in demo mode with none, the virtual AC's default. */
@@ -313,7 +317,8 @@ class AppContainer(val context: Context) {
         DisplayReader(PrefsCropStore(context), appScope, System::nanoTime, log = { Log.i("Display", it) }, capture = testSet)
     }
 
-    val alertSettings: AlertSettings by lazy { AlertSettings(context) }
+    /** A1: the alert server's address and bot come built in from the Gradle properties; Developer can override them. */
+    val alertSettings: AlertSettings by lazy { AlertSettings(context, BuildConfig.RELAY_URL, BuildConfig.RELAY_BOT) }
 
     val relay: RelayClient by lazy { RelayClient({ alertSettings.relayUrl }, { alertSettings.account()?.registration?.deviceToken }) }
 
@@ -328,15 +333,30 @@ class AppContainer(val context: Context) {
             .also { it.start(appScope, Dispatchers.IO) }
     }
 
-    /** Alerts screen: registers this home on the relay (the label only). Returns what to show. */
-    suspend fun registerHome(label: HomeLabel, url: String, bot: String?): String = withContext(Dispatchers.IO) {
+    /**
+     * Alerts screen: registers this home on the relay (the label only) at the address in effect (built in, or set under
+     * Developer). The account is saved with that address and bot, so the home stays on the host it registered at even
+     * if a later APK has another address built in, or none. Returns what to show.
+     */
+    suspend fun registerHome(label: HomeLabel): String = withContext(Dispatchers.IO) {
+        val url = alertSettings.relayUrl ?: return@withContext RelaySetup.MISSING
+        val bot = alertSettings.botName
         // The device token goes over https, or plain http only to the laptop's LAN address in hall mode.
-        if (!RelayUrl.allowed(url)) return@withContext "Use an https:// relay address, or in hall mode http:// with the laptop's Wi-Fi address (like 192.168.1.5)."
+        if (!RelayUrl.allowed(url)) return@withContext RelaySetup.NOT_ALLOWED
+        val reg = relay.register(label) ?: return@withContext RelaySetup.NOT_REGISTERED
+        if (!alertSettings.save(RelayAccount(label, reg), url, bot)) return@withContext RelaySetup.NOT_SEALED
+        RelaySetup.REGISTERED
+    }
+
+    /**
+     * Developer: saves the relay address and bot (blank: the built-in ones). Refused while the home is registered, so
+     * the device token never goes to a host it wasn't registered with. No network.
+     */
+    fun setRelay(url: String, bot: String): String {
+        RelaySetup.problem(url, bot, alertSettings.account() != null)?.let { return it }
         alertSettings.relayUrl = url
         alertSettings.botName = bot
-        val reg = relay.register(label) ?: return@withContext "The relay didn't register this home. Check the address and the data connection."
-        if (!alertSettings.save(RelayAccount(label, reg))) return@withContext "Couldn't store the device token safely; nothing was saved."
-        "Registered. Now read each alert to the parent."
+        return RelaySetup.SAVED
     }
 
     /** Alerts screen: the parent's tap. The relay is told first; the phone changes only if the relay took it. */
@@ -393,6 +413,9 @@ class AppContainer(val context: Context) {
 
     /** A16: first-run setup done, and who Pakka is for. */
     val setup: SetupStore by lazy { PrefsSetupStore(context) }
+
+    /** O1: whether the Developer screen was unlocked on this phone (7 taps on Settings › Version in a release build). */
+    val devOptions: DevOptionsStore by lazy { PrefsDevOptions(context) }
 
     /** NFR-7: thermal headroom, read at most every 10 s. */
     val thermal: ThermalGate by lazy {

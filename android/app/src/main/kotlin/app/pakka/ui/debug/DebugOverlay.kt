@@ -21,11 +21,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.pakka.trace.TraceSummary
 import app.pakka.ui.theme.PakkaButton
 import app.pakka.ui.theme.PakkaCard
+import app.pakka.ui.theme.PakkaField
 import app.pakka.ui.theme.PakkaIconButton
 import app.pakka.ui.theme.PakkaIcons
 import app.pakka.ui.theme.PakkaScreen
@@ -54,11 +56,21 @@ data class DebugInfo(
     val modelNote: String? = null,
     val devices: String = "TV none · fan none",
     val acUnplugged: Boolean = false,   // the virtual AC unplugged (demo mode only; never saved)
+    val relayUrl: String? = null,      // the alert server's address in effect (saved, else built in); null: none
+    val relayBot: String? = null,      // the Telegram bot in effect, without @
+    val relayRegistered: Boolean = false,
+    val relayBuilt: String = "",       // the address built into this APK; empty: none
+    val relayBuiltBot: String = "",    // the bot built into this APK; empty: none
+    val relaySavedUrl: String = "",    // what Developer saved; empty: nothing (the built-in one applies)
+    val relaySavedBot: String = "",
 )
 
 /**
- * FR-UI-3: the debug overlay, opened by a long press on the dock. The last ten traces (path, outcome, stage times,
- * tool calls) and the debug controls. Controls for tasks not built yet are shown as such.
+ * FR-UI-3: the Developer screen, reached from Settings (O1): the last ten traces (path, outcome, stage times, tool
+ * calls) and the test tools. Release builds show it only after 7 taps on Settings › Version, and [onHide] (release
+ * builds only) locks it again. The family's tasks (pairing, alerts, the display and power-cut checks, set up again)
+ * are rows in Settings; here their raw status keeps the developer detail. Controls for tasks not built yet are shown
+ * as such.
  */
 @Composable
 fun DebugOverlay(
@@ -67,13 +79,8 @@ fun DebugOverlay(
     onDemo: (Boolean) -> Unit,
     onGallery: () -> Unit,
     onExport: () -> Unit,
-    onPair: () -> Unit,
     onBench: () -> Unit,
     onForce: (String?) -> Unit,
-    onAlerts: () -> Unit,
-    onCrop: () -> Unit,
-    onSetup: () -> Unit,
-    onDrill: () -> Unit,
     onTestSet: (Boolean) -> Unit,
     evalActions: List<String>,
     onEval: (Int) -> Unit,
@@ -88,13 +95,15 @@ fun DebugOverlay(
     onTv: (String?) -> Unit = {},
     onFan: (String?) -> Unit = {},
     onUnplug: (Boolean) -> Unit = {},
+    onHide: (() -> Unit)? = null,
+    onRelay: (url: String, bot: String) -> String = { _, _ -> "" },
     onClose: () -> Unit,
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
     val c = SetupColors
     val t = MaterialTheme.typography
     PakkaScreen(
-        "Debug", onBack = onClose, scrollable = false, spacing = 8.dp,
+        "Developer", onBack = onClose, scrollable = false, spacing = 8.dp,
         actions = { PakkaIconButton(PakkaIcons.Refresh, "Refresh", onClick = onRefresh) },
     ) {
         // One scrolling list: in portrait the controls alone are taller than the screen, and each row wraps
@@ -130,22 +139,9 @@ fun DebugOverlay(
                         if (info.hasIrEmitter) Tonal("IR bench", onBench)
                         info.ir?.let { Text("IR: $it", t.bodySmall, color = c.inkSoft) }
                     }
-                    Line {
-                        Text("AC: ${info.acFamily ?: "not paired"}", t.bodyMedium)
-                        Tonal("Pair the AC", onPair)
-                    }
-                    Line {
-                        Text("Alerts: ${info.alerts}", t.bodyMedium)
-                        Tonal("Alerts", onAlerts)
-                    }
-                    Line {
-                        Text("Display: ${info.display}", t.bodyMedium)
-                        Tonal("Display crop", onCrop)
-                    }
-                    Line {
-                        Tonal("Set up again", onSetup)
-                        Tonal("Power-cut check", onDrill)
-                    }
+                    // The family's rows are in Settings; their raw status (copies, camera error, frame size) stays here.
+                    Text("AC: ${info.acFamily ?: "not paired"} · Alerts: ${info.alerts} · Display: ${info.display}", t.bodySmall, color = c.inkSoft)
+                    Relay(info, onRelay)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Force a family:", t.bodySmall)
                         families.forEach { id -> Tonal(id) { onForce(id) } }
@@ -217,8 +213,33 @@ fun DebugOverlay(
                     s.readback?.takeIf { it.isNotEmpty() }?.let { Text("read-back: $it", t.bodySmall, color = c.inkSoft) }
                 }
             }
+            if (onHide != null) item { Tonal("Hide Developer", onHide) }
         }
     }
+}
+
+/**
+ * A1: the alert server's address and the bot, for a build without them or hall mode (http to the laptop). Editable
+ * only while alerts are off: once registered, the device token must not go to another host.
+ */
+@Composable
+private fun Relay(info: DebugInfo, onRelay: (url: String, bot: String) -> String) {
+    val t = MaterialTheme.typography
+    val c = SetupColors
+    Text("Alert server (relay)", t.titleSmall)
+    if (info.relayRegistered) {
+        Text("Registered at ${info.relayUrl ?: "?"}. To change it, turn alerts off in Settings › Alerts first.", t.bodyMedium)
+    } else {
+        // Prefilled with what was saved here only, so Save without an edit never turns the built-in value into a saved one.
+        var url by remember(info.relaySavedUrl, info.relaySavedBot) { mutableStateOf(info.relaySavedUrl) }
+        var bot by remember(info.relaySavedUrl, info.relaySavedBot) { mutableStateOf(info.relaySavedBot) }
+        var saved by remember { mutableStateOf<String?>(null) }
+        PakkaField("Relay address", url, "https://… (blank: the built-in one)", KeyboardType.Uri) { url = it }
+        PakkaField("Telegram bot (optional)", bot, "bot name, without @ (blank: the built-in one)", KeyboardType.Ascii) { bot = it }
+        Tonal("Save") { saved = onRelay(url, bot) }
+        saved?.let { Text(it, t.bodySmall, color = c.inkSoft) }
+    }
+    Text("Built in: ${info.relayBuilt.ifEmpty { "none" }} · bot ${info.relayBuiltBot.ifEmpty { "none" }}", t.bodySmall, color = c.inkSoft)
 }
 
 /** A label and its buttons; wraps to the next line when the screen is narrow (portrait). */
@@ -261,7 +282,7 @@ private fun DebugOverlayPreview() {
                 "{\"tap_ts\":1797582600000,\"path\":\"grammar\",\"readback\":\"ac n26 haan_ho_to_button\",\"ir_ms\":51,\"verify\":\"ACKNOWLEDGED\",\"total_ms\":9200,\"beep_delay_ms\":[300],\"retries\":0,\"simulated\":true}",
             ),
             info = DebugInfo(0.31f, demoActive = true, demoSwitchedOn = false, hasIrEmitter = false, offTime = "04:00", acFamily = "VOLTAS (paired, 1 copy)"),
-            onDemo = {}, onGallery = {}, onExport = {}, onPair = {}, onBench = {}, onForce = {}, onAlerts = {}, onCrop = {}, onSetup = {}, onDrill = {}, onTestSet = {}, evalActions = emptyList(), onEval = {}, onTyped = {}, onPickModel = {}, revisions = listOf("7fa1d78", "ee5aff3"), onDownload = {}, families = listOf("LG", "VOLTAS", "GREE"), onRefresh = {}, onClose = {},
+            onDemo = {}, onGallery = {}, onExport = {}, onBench = {}, onForce = {}, onTestSet = {}, evalActions = emptyList(), onEval = {}, onTyped = {}, onPickModel = {}, revisions = listOf("7fa1d78", "ee5aff3"), onDownload = {}, families = listOf("LG", "VOLTAS", "GREE"), onRefresh = {}, onHide = {}, onClose = {},
         )
     }
 }

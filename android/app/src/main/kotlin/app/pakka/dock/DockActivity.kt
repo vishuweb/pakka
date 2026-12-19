@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import app.pakka.BuildConfig
 import app.pakka.PakkaApp
 import app.pakka.alerts.HomeLabel
 import app.pakka.camera.CropSetup
@@ -56,6 +57,8 @@ import app.pakka.eval.IrInfo
 import app.pakka.input.KeyRouter
 import app.pakka.llm.ModelPins
 import app.pakka.pairing.BeepCalibration
+import app.pakka.settings.DevOptions
+import app.pakka.settings.SettingsStatus
 import app.pakka.setup.SetupFlow
 import app.pakka.setup.SetupStep
 import app.pakka.ui.debug.DebugInfo
@@ -71,6 +74,9 @@ import app.pakka.ui.setup.DrillScreen
 import app.pakka.ui.setup.MicDisclosure
 import app.pakka.ui.setup.PairingScreen
 import app.pakka.ui.setup.SetupWizard
+import app.pakka.ui.setup.whoSaysHaan
+import app.pakka.ui.settings.SettingsScreen
+import app.pakka.ui.settings.SettingsView
 import app.pakka.ui.theme.DayDock
 import app.pakka.ui.theme.NightDock
 import app.pakka.ui.theme.PakkaTheme
@@ -82,8 +88,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The dock window: follows the phone's rotation (portrait or landscape, D-30), kept on, immersive, true black. The action runner drives the state. A long press
- * opens the debug overlay (FR-UI-3). Debug builds open the states gallery with
+ * The dock window: follows the phone's rotation (portrait or landscape, D-30), kept on, immersive, true black. The action runner drives the state. Holding
+ * a top corner of the dock for 3 s opens Settings (O1, O2), the family's list; from there Developer (FR-UI-3: traces and test tools) opens in debug and eval
+ * builds, and in a release build after 7 taps on Version. Debug builds open the states gallery with
  * `adb shell am start -n app.pakka/.dock.DockActivity --ez gallery true`.
  */
 class DockActivity : ComponentActivity() {
@@ -181,7 +188,10 @@ class DockActivity : ComponentActivity() {
         container.displayReader.attach(displayCamera)
         setContent {
             PakkaTheme {
-                var overlay by remember { mutableStateOf(false) }
+                // Settings stays open under its sub-screens, so closing one returns to it; Developer sits above it.
+                var settingsOpen by remember { mutableStateOf(false) }
+                var developerOpen by remember { mutableStateOf(false) }
+                var settings by remember { mutableStateOf(settingsView()) }
                 var pairingOpen by remember { mutableStateOf(false) }
                 var benchOpen by remember { mutableStateOf(false) }
                 var alertsOpen by remember { mutableStateOf(false) }
@@ -197,7 +207,12 @@ class DockActivity : ComponentActivity() {
                 var traces by remember { mutableStateOf(emptyList<String>()) }
                 var info by remember { mutableStateOf(debugInfo()) }
                 // D9: the idle dock shows pairing or device changes as soon as a screen closes.
-                val refresh = { traces = container.traceFile.recent(); info = debugInfo(); container.runner.refreshIdle() }
+                val refresh = {
+                    traces = container.traceFile.recent()
+                    info = debugInfo()
+                    settings = settingsView()
+                    container.runner.refreshIdle()
+                }
                 when {
                     galleryOpen -> Box {
                         StatesGallery()
@@ -245,7 +260,7 @@ class DockActivity : ComponentActivity() {
                         val reload: suspend () -> Unit = { alertsView = withContext(Dispatchers.IO) { alertsView() } }
                         ConsentScreen(
                             v,
-                            onRegister = { label, url, bot -> container.registerHome(label, url, bot).also { reload() } },
+                            onRegister = { label -> container.registerHome(label).also { reload() } },
                             onAllowed = { types -> container.setAllowed(types).also { reload() } },
                             onOff = { container.alertsOff().also { reload() } },
                             onClose = { alertsOpen = false; refresh() },
@@ -263,18 +278,13 @@ class DockActivity : ComponentActivity() {
                             onClose = { pairingOpen = false; refresh() },
                         )
                     }
-                    overlay -> DebugOverlay(
+                    developerOpen -> DebugOverlay(
                         traces, info,
                         onDemo = { container.demoSwitchedOn = it; refresh() },
                         onGallery = { galleryOpen = true },
                         onExport = ::exportTrace,
-                        onPair = { pairingOpen = true },
                         onBench = { irInfo = irInfo(); benchOpen = true },
                         onForce = { container.forceFamily(it); window.decorView.postDelayed({ refresh() }, 300) },
-                        onAlerts = { alertsView = alertsView(); alertsOpen = true },
-                        onCrop = { cropOpen = true },
-                        onDrill = { drillOpen = true },
-                        onSetup = { container.setup.reset(); setupStep = SetupStep.ABOUT; start = SetupFlow.Start.WIZARD; overlay = false },
                         onTestSet = { on ->
                             container.testSet?.let { if (on) it.switchOn() else it.switchOff() }
                             testSetOn = container.testSet?.on() == true
@@ -285,7 +295,8 @@ class DockActivity : ComponentActivity() {
                         onTyped = { text ->
                             if (text.isNotBlank()) {
                                 container.runner.submit(ActionRequest.Typed(text))
-                                overlay = false
+                                developerOpen = false
+                                settingsOpen = false
                             }
                         },
                         onPickModel = { pickModel.launch(arrayOf("*/*")) },
@@ -298,7 +309,27 @@ class DockActivity : ComponentActivity() {
                         onFan = { container.devices.setFan(it); devices = deviceSetup(); refresh() },
                         onUnplug = { container.virtualAc.unplug(it); refresh() },
                         onRefresh = refresh,
-                        onClose = { overlay = false },
+                        onRelay = { u, b -> container.setRelay(u, b).also { refresh() } },
+                        onHide = if (BuildConfig.BUILD_TYPE == "release") {
+                            { container.devOptions.unlocked = false; developerOpen = false; refresh() }
+                        } else null,
+                        onClose = { developerOpen = false; refresh() },
+                    )
+                    settingsOpen -> SettingsScreen(
+                        settings,
+                        onAc = { pairingOpen = true },
+                        onAlerts = { alertsView = alertsView(); alertsOpen = true },
+                        onDisplay = { cropOpen = true },
+                        onPowerCut = { drillOpen = true },
+                        onSetupAgain = {
+                            container.setup.reset()
+                            setupStep = SetupStep.ABOUT
+                            start = SetupFlow.Start.WIZARD
+                            settingsOpen = false
+                        },
+                        onDeveloper = { refresh(); developerOpen = true },
+                        onUnlock = { container.devOptions.unlocked = true; settings = settingsView() },
+                        onClose = { settingsOpen = false },
                     )
                     start == SetupFlow.Start.WIZARD -> SetupWizard(
                         step = setupStep, onStep = { setupStep = it },
@@ -359,8 +390,8 @@ class DockActivity : ComponentActivity() {
                             "Test-set capture on".takeIf { testSetOn },
                         ).joinToString(" · ").ifEmpty { null }
                         DockScreen(
-                            ui, night = night, receipt = receipt, onTalkAreaTap = { router.onTalkArea() },
-                            onTalkAreaLongPress = { refresh(); overlay = true }, demoAc = demoAc, notice = notice,
+                            ui, night = night, receipt = receipt, onTalkAreaTap = { router.onTalkArea() }, onTalkAreaDown = { router.onTalkAreaDown() },
+                            onSettingsHold = { refresh(); settingsOpen = true }, demoAc = demoAc, notice = notice,
                             demoUnplugged = demoUnplugged,
                         )
                     }
@@ -411,7 +442,29 @@ class DockActivity : ComponentActivity() {
         model = container.llm.status.value,
         modelNote = container.modelNote,
         acUnplugged = demo() && container.virtualAc.unplugged.value,
+        relayUrl = container.alertSettings.relayUrl,
+        relayBot = container.alertSettings.botName,
+        relayRegistered = container.alertSettings.account() != null,
+        relayBuilt = BuildConfig.RELAY_URL,
+        relayBuiltBot = BuildConfig.RELAY_BOT,
+        relaySavedUrl = container.alertSettings.savedUrl,
+        relaySavedBot = container.alertSettings.savedBot,
     )
+
+    /** O1: what the Settings rows say now. Reads the alert account (a Keystore decrypt) on the main thread, once per open. */
+    private fun settingsView(): SettingsView {
+        val paired = container.pairedStore.load()
+        val account = container.alertSettings.account()
+        return SettingsView(
+            ac = SettingsStatus.ac(paired?.id, forced = paired?.forced == true, demo = demo()),
+            alerts = SettingsStatus.alerts(account?.label?.let(::whoSaysHaan), container.alertSettings.allowed.size),
+            display = SettingsStatus.display(container.displayReader.calibration?.shown, demo = demo()),
+            powerCut = SettingsStatus.powerCut(container.powerDrill.passed()),
+            night = SettingsStatus.night(container.night.start, container.night.end),
+            version = BuildConfig.VERSION_NAME,
+            developer = DevOptions.visible(BuildConfig.BUILD_TYPE, container.devOptions.unlocked),
+        )
+    }
 
     private fun alertsView(): AlertsView {
         val s = container.alertSettings
@@ -430,7 +483,7 @@ class DockActivity : ComponentActivity() {
 
     private fun demo() = container.demoMode
 
-    /** FR-TRACE-1: the trace files go out only when the child shares them from the overlay. */
+    /** FR-TRACE-1: the trace files go out only when the child shares them from Developer. */
     private fun exportTrace() {
         val files = container.traceFile.files()
         if (files.isEmpty()) return
@@ -445,7 +498,7 @@ class DockActivity : ComponentActivity() {
     private companion object {
         const val TAG = "Dock"
 
-        /** Families the overlay can force: the full-state ones pairing can find too. */
+        /** Families Developer can force: the full-state ones pairing can find too. */
         val FORCEABLE: List<String> = Encoders.sweepable(Long.MAX_VALUE).map { it.id }
     }
 }

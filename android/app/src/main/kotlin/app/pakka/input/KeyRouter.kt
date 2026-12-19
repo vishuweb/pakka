@@ -32,18 +32,33 @@ class KeyRouter(
         return true
     }
 
+    /** The phase the latest talk-area press went down in; null once its tap is handled, or with no press (TalkBack). */
+    private var downIn: DockPhase? = null
+
+    /**
+     * A finger touched the talk area. The talk area taps on release, however long the press (O2), so a press is also
+     * judged by when it went down: one that went down before the yes window opened is no yes (D2).
+     */
+    fun onTalkAreaDown() {
+        downIn = phase()
+    }
+
     /** The on-screen talk area: same gate and meaning as the button. */
     fun onTalkArea(): Boolean {
-        tap()
+        val d = downIn
+        downIn = null
+        tap(pressedIn = d)
         return true
     }
 
     /**
      * The meaning comes first, so the gate knows a yes (D2). A press ignored during the read-back still passes the
-     * gate, so it restarts both 1.5 s clocks.
+     * gate, so it restarts both 1.5 s clocks. A talk-area press that went down outside the yes window ([pressedIn]),
+     * such as one held through the end of the read-back, is ignored the same way.
      */
-    private fun tap() {
-        val a = TapMeaning.of(phase())
+    private fun tap(pressedIn: DockPhase? = null) {
+        val meaning = TapMeaning.of(phase())
+        val a = if (meaning == TapAction.YES && pressedIn != null && pressedIn != DockPhase.ASKING) TapAction.IGNORE else meaning
         if (!gate.accept(now(), yes = a == TapAction.YES)) return
         if (a != TapAction.IGNORE) onAction(a)
     }
