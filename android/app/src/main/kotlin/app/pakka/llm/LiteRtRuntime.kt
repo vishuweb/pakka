@@ -27,7 +27,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * encoder is not loaded (Round 2 sends no images); audio runs on the CPU, as Gallery does. Each request is a fresh
  * conversation: the tools as OpenAPI declarations, constrained tool-call syntax (the flag is set only around
  * `createConversation`), no automatic tool calling (nothing runs before the read-back), greedy sampling, thinking
- * off, at most 96 output tokens and a required tool call. A cancelled request stops the native call.
+ * off, at most 96 output tokens. Tool choice is "auto": the 0.20.1 runtime rejects any other choice without its
+ * LLGuidance constraints ("FAILED_PRECONDITION", seen on the realme, 19 Dec), and a reply with no tool call
+ * already becomes "ask again" in the validator. A cancelled request stops the native call.
  */
 class LiteRtRuntime(private val cacheDir: String) : LlmRuntime {
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "pakka-llm").apply { isDaemon = true } }
@@ -71,7 +73,7 @@ class LiteRtRuntime(private val cacheDir: String) : LlmRuntime {
                     synchronized(lock) { current = conv }
                     try {
                         val contents = if (wav != null) Contents.of(Content.AudioBytes(wav), Content.Text(text)) else Contents.of(Content.Text(text))
-                        conv.sendMessage(contents, toolChoice = ToolChoice.Required).toolCalls.map { ToolCall(it.name, it.arguments) }
+                        conv.sendMessage(contents, toolChoice = ToolChoice.Auto).toolCalls.map { ToolCall(it.name, it.arguments) }
                     } finally {
                         synchronized(lock) {
                             current = null

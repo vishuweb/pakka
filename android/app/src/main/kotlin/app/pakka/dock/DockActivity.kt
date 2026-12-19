@@ -81,7 +81,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The dock window: landscape, kept on, immersive, true black. The action runner drives the state. A long press
+ * The dock window: follows the phone's rotation (portrait or landscape, D-30), kept on, immersive, true black. The action runner drives the state. A long press
  * opens the debug overlay (FR-UI-3). Debug builds open the states gallery with
  * `adb shell am start -n app.pakka/.dock.DockActivity --ez gallery true`.
  */

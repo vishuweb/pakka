@@ -95,14 +95,16 @@ object Validator {
 
     private fun clarify(r: ClarifyReason) = Validation.Clarify(r)
 
-    /** A JSON number with no fractional part, as an Int; anything else (25.5, "25", true) is null. */
+    /**
+     * A JSON number with no fractional part, as an Int; anything else (25.5, "25", true) is null. Any [Number] counts:
+     * on the phone, LiteRT-LM hands over Gson's LazilyParsedNumber, which is none of the boxed types.
+     */
     private fun wholeNumber(v: Any): Int? = when (v) {
         is Int -> v
         is Long -> if (v in Int.MIN_VALUE..Int.MAX_VALUE) v.toInt() else null
         is Short -> v.toInt()
         is Byte -> v.toInt()
-        is Double -> if (v % 1.0 == 0.0 && v in -1e9..1e9) v.toInt() else null
-        is Float -> if (v % 1.0f == 0.0f && v in -1e9f..1e9f) v.toInt() else null
+        is Number -> runCatching { v.toDouble() }.getOrNull()?.let { d -> if (d % 1.0 == 0.0 && d in -1e9..1e9) d.toInt() else null }
         else -> null
     }
 }

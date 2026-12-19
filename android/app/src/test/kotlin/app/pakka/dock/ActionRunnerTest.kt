@@ -127,8 +127,10 @@ class ActionRunnerTest {
 
     private class FakeOffTimer : OffTimer {
         val scheduled = mutableListOf<Long>()
-        override fun schedule(atEpochMs: Long) { scheduled += atEpochMs }
-        override fun cancel() {}
+        var pending: Long? = null
+        override fun schedule(atEpochMs: Long) { scheduled += atEpochMs; pending = atEpochMs }
+        override fun cancel() { pending = null }
+        override fun pendingAt() = pending
     }
 
     private inner class Rig(
@@ -557,6 +559,21 @@ class ActionRunnerTest {
         )
         assertTrue("\"path\":\"restore:short_cut\"" in r.trace[4], r.trace[4])
         assertEquals(listOf(FaultType.POWER_RESTORE_FAILED), r.alerts.snapshot().map { it.type })
+    }
+
+    @Test
+    fun aFailedRestoreLeavesNoAcSettingOnTheIdleDock() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), consented = setOf(FaultType.POWER_RESTORE_FAILED))
+        r.runner.submit(restore(RestoreAction.Resend(at24)))
+        r.runner.submit(restore(RestoreAction.Final(OutcomeLevel.ACKNOWLEDGED)))
+        r.done(2)
+        advanceTimeBy(30_001)
+        assertEquals(DockUiState.IdleDay(24), r.runner.ui.value, "a confirmed restore shows its setting")
+        r.runner.submit(restore(RestoreAction.Resend(at24)))
+        r.runner.submit(restore(RestoreAction.Final(OutcomeLevel.FAILED)))
+        r.done(4)
+        advanceTimeBy(30_001)
+        assertEquals(DockUiState.IdleDay(null), r.runner.ui.value, "no beep after a cut: the AC is not shown as on")
     }
 
     @Test

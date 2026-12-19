@@ -152,7 +152,11 @@ class ActionRunner(
 
     /** The AC state last confirmed by a beep or the display, for power-cut recovery (C12's lastConfirmed). */
     fun confirmedAc(): AcState? = lastConfirmed
-    private var acOff = false
+    /**
+     * The AC state the idle dock may show (D-31): the last AC command's target once the AC confirmed it by its beep or
+     * display. Null after a send nobody confirmed, and after pairing; a failed send leaves it as it was.
+     */
+    private var acShown: AcState? = null
 
     private val _ui = MutableStateFlow(idleState())
     val ui: StateFlow<DockUiState> = _ui.asStateFlow()
@@ -259,6 +263,8 @@ class ActionRunner(
             Log.w(TAG, "listen failed", e)
             ListenResult.Silence
         }
+        // The mic is closed: the dock stops saying "Boliye" while the request is worked out (D-31).
+        _ui.value = DockUiState.Listening(0)
 
         var v: Validation? = null
         if (heard is ListenResult.Heard) {
@@ -648,6 +654,7 @@ class ActionRunner(
                 t.irMs = t.txEndMs.lastOrNull()?.let { end -> t.txStartMs.firstOrNull()?.let { end - it } }
                 lastSent = a.state
                 restoring = a.state
+                acShown = null   // a resend means no restart beep was heard: the AC is presumed off until it confirms
                 toIdle()
             }
             RestoreAction.RescheduleOff -> scheduledOffMs?.takeIf { it > clock() }?.let(offTimer::schedule)
@@ -656,7 +663,7 @@ class ActionRunner(
                 t.verify = a.level
                 if (a.level == OutcomeLevel.VERIFIED || a.level == OutcomeLevel.ACKNOWLEDGED) {
                     lastConfirmed = s
-                    acOff = !s.power
+                    acShown = s
                     showResult(DockUiState.Acknowledged(s.tempC))
                     if (speak) voice.say(VoiceLines.v08(s.tempC, null))
                 } else {
@@ -735,7 +742,11 @@ class ActionRunner(
         t.irMs = t.txEndMs.lastOrNull()?.let { end -> t.txStartMs.firstOrNull()?.let { end - it } }
         lastSent = step.target
         if (level == OutcomeLevel.VERIFIED || level == OutcomeLevel.ACKNOWLEDGED) lastConfirmed = step.target
-        if (level != OutcomeLevel.FAILED) acOff = !step.target.power
+        when (level) {
+            OutcomeLevel.VERIFIED, OutcomeLevel.ACKNOWLEDGED -> acShown = step.target
+            OutcomeLevel.SENT -> acShown = null
+            OutcomeLevel.FAILED -> Unit
+        }
         return level
     }
 
@@ -781,7 +792,7 @@ class ActionRunner(
                 paired?.save(PairedAc(res.id, forced = false, templates = o.templates, copies = copies))
                 lastConfirmed = null
                 lastSent = null
-                acOff = !r.acWasOn
+                acShown = null
                 "paired ${res.id} p=${"%.3f".format(Locale.ROOT, res.p)} probes=${o.probes}" +
                     (o.placement?.let { " placement=${it.beeps}/${it.sends}" } ?: "") + " copies=$copies"
             }
@@ -807,6 +818,7 @@ class ActionRunner(
         }
         lastConfirmed = null
         lastSent = null
+        acShown = null
     }
 
     /** FR-PAIR-9 again, after the dock was tilted or moved: 5/5 sends one copy, 3–4/5 two, ≤ 2/5 leaves it as it was. */
@@ -828,7 +840,7 @@ class ActionRunner(
         t.pairing = "placement " + (o.placement?.let { "${it.beeps}/${it.sends}" } ?: "stopped") + " copies=$copies"
         lastConfirmed = null
         lastSent = null
-        acOff = !r.acWasOn
+        acShown = null
         toIdle()
     }
 
@@ -867,9 +879,13 @@ class ActionRunner(
 
     private fun toIdle() = show(DockPhase.IDLE, idleState())
 
+    /** Idle shows only what the AC confirmed, and the off-time still pending (from the store, so it survives a restart). */
     private fun idleState(): DockUiState {
-        val setpoint = lastConfirmed?.takeIf { it.power }?.tempC
-        return if (isNight()) DockUiState.IdleNight(setpoint, acOff) else DockUiState.IdleDay(setpoint)
+        val ac = acShown
+        val setpoint = ac?.takeIf { it.power }?.tempC
+        val acOff = ac?.power == false
+        val offAt = offTimer.pendingAt()?.takeIf { it > clock() }
+        return if (isNight()) DockUiState.IdleNight(setpoint, acOff, offAt) else DockUiState.IdleDay(setpoint, offAt, acOff)
     }
 
     private fun local(): LocalTime = Instant.ofEpochMilli(clock()).atZone(zone).toLocalTime()

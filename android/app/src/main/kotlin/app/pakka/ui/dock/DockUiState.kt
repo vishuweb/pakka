@@ -7,12 +7,16 @@ import app.pakka.core.model.Plan
  * model-loading rows come later. Night is a policy, not a state: [render] takes it separately.
  */
 sealed interface DockUiState {
-    data class IdleDay(val setpoint: Int?) : DockUiState
+    /**
+     * [setpoint]: the AC's last setting that it confirmed, or null. [acOff]: the AC confirmed an off. [offAtMs]: a
+     * pending off-time. All three show on the bedside clock (D-31).
+     */
+    data class IdleDay(val setpoint: Int?, val offAtMs: Long? = null, val acOff: Boolean = false) : DockUiState
 
-    /** [acOff]: after the off-time, an AC-off glyph and no number. */
-    data class IdleNight(val setpoint: Int?, val acOff: Boolean) : DockUiState
+    /** As [IdleDay], in the night palette. */
+    data class IdleNight(val setpoint: Int?, val acOff: Boolean, val offAtMs: Long? = null) : DockUiState
 
-    /** [segments] left of the 4-segment listen bar. */
+    /** [segments] left of the 4-segment listen window; 0 once the mic has closed and the request is worked out. */
     data class Listening(val segments: Int) : DockUiState
 
     data class ReadBack(val plan: Plan) : DockUiState

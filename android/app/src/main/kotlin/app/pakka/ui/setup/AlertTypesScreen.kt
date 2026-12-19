@@ -22,7 +22,7 @@ data class AlertText(val hinglish: String, val english: String, val raisedYet: B
 
 val ALERT_TEXT: Map<FaultType, AlertText> = mapOf(
     FaultType.AC_NOT_RESPONDING to AlertText("AC jawab nahi de raha.", "The AC is not responding.", raisedYet = true),
-    FaultType.POWER_RESTORE_FAILED to AlertText("Bijli aane ke baad AC wapas nahi chala.", "Power came back, but the AC did not restart.", raisedYet = false),
+    FaultType.POWER_RESTORE_FAILED to AlertText("Bijli aane ke baad AC wapas nahi chala.", "Power came back, but the AC did not restart.", raisedYet = true),
     FaultType.TV_NOT_RESPONDING to AlertText("TV jawab nahi de raha.", "The TV is not responding.", raisedYet = false),
     FaultType.DOCK_UNPLUGGED to AlertText("Pakka ka charger nikal gaya.", "Pakka's charger is unplugged.", raisedYet = false),
 )

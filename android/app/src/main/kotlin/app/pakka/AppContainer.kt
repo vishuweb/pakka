@@ -495,6 +495,14 @@ class AppContainer(val context: Context) {
         appScope.launch(Dispatchers.IO) { alertSender }
     }
 
+    /**
+     * Re-arms a stored off-time when the process starts. Without the exact-alarm grant the alarm lives only as long as
+     * the process, and a force stop clears it in either mode, while the stored time (which the dock shows) survives.
+     */
+    fun rearmOffTime() {
+        appScope.launch(Dispatchers.IO) { offTime.rearm() }
+    }
+
     val runner: ActionRunner by lazy {
         val demo = demoMode
         ActionRunner(

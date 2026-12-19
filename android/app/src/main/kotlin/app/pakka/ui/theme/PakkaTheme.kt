@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 /*
- * Material 3 (Material You) for the setup and settings screens; the parent's dock keeps [DockTheme].
+ * Material 3 (Material You) for the setup and settings screens; the parent's dock keeps its own palette ([BedsidePalette]).
  * On Android 12+ the colours come from the wallpaper (dynamic colour); before that, or if it is turned off,
  * a Google-blue scheme. Light or dark follows the phone. Type and shapes are the Material 3 defaults.
  */

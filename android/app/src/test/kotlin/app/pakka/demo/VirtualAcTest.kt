@@ -172,7 +172,8 @@ class VirtualAcTest {
 
     @Test
     fun resultStatesCarryTheSimulatedLabel() {
-        assertEquals("Demo: virtual AC", DemoMode.BANNER)
+        assertEquals("Demo", DemoMode.DEMO)   // the dock's demo pill (D-19)
+        assertEquals("virtual AC", DemoMode.VIRTUAL_AC)
         assertEquals("Simulated result", DemoMode.resultLabel(DockUiState.Acknowledged(26)))
         assertEquals("Simulated result", DemoMode.resultLabel(DockUiState.Failed(DeviceGlyph.AC)))
         assertNull(DemoMode.resultLabel(DockUiState.IdleDay(26)))

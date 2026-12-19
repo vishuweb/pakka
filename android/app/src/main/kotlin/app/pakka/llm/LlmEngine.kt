@@ -40,13 +40,16 @@ object PhoneTier {
  * A12: Gemma 4 E2B as the runner's [Planner]. [open] tries GPU, then CPU, then CPU text-only; none → no planner
  * (fixed phrases). Each request is one model call at a time, at most [timeoutMs] (then cancelled), skipped when the
  * phone is hot. The calls go back unchecked: the runner's Validator decides, and the read-back is templated.
+ *
+ * The limit is [TIMEOUT_MS]: on the realme NARZO 70 Pro a typed request took 7.8–9.7 s (19 Dec), so the first 8 s limit
+ * cut off about half of them (owner: raise it to 15 s). The dock shows its "thinking" state meanwhile.
  */
 class LlmEngine(
     private val runtime: LlmRuntime,
     private val totalRamBytes: Long,
     private val hot: () -> Boolean,
     private val clock: () -> Long,
-    private val timeoutMs: Long = 8_000,
+    private val timeoutMs: Long = TIMEOUT_MS,
     private val headroom: () -> Float? = { null },
     private val log: (String) -> Unit = {},
 ) : Planner {
@@ -138,6 +141,11 @@ class LlmEngine(
         }
         stats = PlanStats(m.choice.label, audioMs, clock() - t0, outcome, h)
         calls
+    }
+
+    companion object {
+        /** The longest one model call may take before it is cancelled. */
+        const val TIMEOUT_MS = 15_000L
     }
 
     private fun ramNote() = String.format(Locale.ROOT, "fixed phrases only: this phone has %.1f GB of RAM (Gemma needs an 8 GB phone)", totalRamBytes / 1e9)

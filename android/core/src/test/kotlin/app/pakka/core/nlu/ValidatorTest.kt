@@ -54,6 +54,25 @@ class ValidatorTest {
         assertIs<Validation.Ok>(v(call("tv_power", "state" to "ON"), context = Contexts.at(19, 0)))
     }
 
+    /** Like Gson's LazilyParsedNumber, which LiteRT-LM puts in a tool call's arguments: a Number that is no boxed type. */
+    private class TextNumber(private val text: String) : Number() {
+        override fun toDouble() = text.toDouble()
+        override fun toFloat() = text.toFloat()
+        override fun toLong() = text.toDouble().toLong()
+        override fun toInt() = text.toDouble().toInt()
+        override fun toShort() = toInt().toShort()
+        override fun toByte() = toInt().toByte()
+        override fun toString() = text
+    }
+
+    @Test fun `an integer argument accepts any whole Number, as the phone's runtime gives it`() {
+        assertIs<Validation.Ok>(v(call("set_ac", "temp" to TextNumber("24"))))
+        assertIs<Validation.Ok>(v(call("set_ac", "temp" to java.math.BigDecimal("24"))))
+        assertIs<Validation.Ok>(v(call("ac_off_at", "hour" to TextNumber("2"))))
+        assertEquals(value, v(call("set_ac", "temp" to TextNumber("24.5"))))
+        assertEquals(Validation.Clarify(ClarifyReason.OUT_OF_RANGE), v(call("set_ac", "temp" to TextNumber("31"))))
+    }
+
     @Test fun `an integer argument accepts a whole JSON number only`() {
         assertIs<Validation.Ok>(v(call("set_ac", "temp" to 25L)))
         assertIs<Validation.Ok>(v(call("set_ac", "temp" to 25.0)))

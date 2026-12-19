@@ -1,13 +1,5 @@
 package app.pakka.ui.dock
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -17,64 +9,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import app.pakka.ui.theme.DockDimens
-import app.pakka.ui.theme.mm
 import kotlin.math.cos
 import kotlin.math.sin
-
-/** Left rail: device glyphs with their modifiers, then the state glyph (UI-UX §4.1). */
-@Composable
-fun LeftRail(items: List<RailItem>, state: StateGlyph?, glyph: Color, fault: Color, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(mm(DockDimens.GUTTER_MM))) {
-        if (items.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(mm(3f)), verticalAlignment = Alignment.Top) {
-                for (item in items) RailDevice(item, glyph, compact = items.size > 1)
-            }
-        }
-        if (state != null) StateIcon(state, if (state == StateGlyph.CROSS) fault else glyph)
-    }
-}
-
-@Composable
-private fun RailDevice(item: RailItem, color: Color, compact: Boolean) {
-    val size = mm(if (compact) 11f else DockDimens.DEVICE_GLYPH_MM)
-    Column(
-        Modifier.semantics { contentDescription = describe(item) },
-        verticalArrangement = Arrangement.spacedBy(mm(1.5f)),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Canvas(Modifier.size(size)) {
-            drawDevice(item.device, color)
-            if (item.off) drawOffBar(color)
-        }
-        val mods = item.moon || item.clockHour != null || item.pips != null
-        if (mods) {
-            Row(horizontalArrangement = Arrangement.spacedBy(mm(1.5f))) {
-                val m = mm(if (compact) 7f else DockDimens.MODIFIER_MM)
-                if (item.moon) Canvas(Modifier.size(m)) { drawMoon(color) }
-                item.clockHour?.let { h -> Canvas(Modifier.size(m)) { drawClock(h, color) } }
-                item.pips?.let { p -> Canvas(Modifier.size(m * 1.6f, m * 0.5f)) { drawPips(p, color) } }
-            }
-        }
-    }
-}
-
-@Composable
-fun StateIcon(g: StateGlyph, color: Color) {
-    Canvas(Modifier.size(mm(DockDimens.STATE_GLYPH_MM)).semantics { contentDescription = g.name.lowercase() }) {
-        drawState(g, color)
-    }
-}
-
-private fun describe(i: RailItem): String = buildString {
-    append(i.device.name.lowercase())
-    if (i.off) append(", off")
-    i.pips?.let { append(", fan $it") }
-    if (i.moon) append(", sleep")
-    i.clockHour?.let { append(", off at $it") }
-}
 
 private fun DrawScope.stroke() = Stroke(width = size.minDimension * 0.08f, cap = StrokeCap.Round)
 
@@ -125,7 +61,7 @@ internal fun DrawScope.drawDevice(d: DeviceGlyph, c: Color) {
     }
 }
 
-private fun DrawScope.drawOffBar(c: Color) {
+internal fun DrawScope.drawOffBar(c: Color) {
     drawLine(c, Offset(0f, size.height * 0.95f), Offset(size.width, size.height * 0.05f), strokeWidth = size.height * 0.1f, cap = StrokeCap.Round)
 }
 
@@ -148,15 +84,6 @@ internal fun DrawScope.drawClock(hour: Int, c: Color) {
     val a = Math.toRadians(90.0 - 30.0 * (hour % 12))
     drawLine(c, ctr, Offset(ctr.x + (cos(a) * r * 0.62).toFloat(), ctr.y - (sin(a) * r * 0.62).toFloat()), strokeWidth = r * 0.18f, cap = StrokeCap.Round)
     drawLine(c, ctr, Offset(ctr.x, ctr.y - r * 0.8f), strokeWidth = r * 0.1f, cap = StrokeCap.Round)
-}
-
-private fun DrawScope.drawPips(level: Int, c: Color) {
-    val r = size.height * 0.4f
-    val step = size.width / 5
-    for (i in 0 until 5) {
-        val ctr = Offset(step * i + step / 2, size.height / 2)
-        if (i < level) drawCircle(c, r, ctr) else drawCircle(c, r * 0.85f, ctr, style = Stroke(width = r * 0.3f))
-    }
 }
 
 internal fun DrawScope.drawState(g: StateGlyph, c: Color) {
