@@ -151,6 +151,42 @@ class VirtualAcTest {
     }
 
     @Test
+    fun unpluggedItIgnoresEveryFrameAndPluggedBackInItAnswersTheSameFrame() = runTest {
+        val played = mutableListOf<Long>()
+        val ac = ac(played)
+        assertFalse(ac.unplugged.value, "plugged in by default")
+        val frame = lg.encode(AcState.COMFORT.copy(tempC = 24))
+        ac.unplug(true)
+        assertTrue(ac.unplugged.value)
+        val before = ac.state.value
+        val t = ns()
+        assertFalse(ac.receive(frame, t))
+        assertFalse(ac.receive(requireNotNull(lg.discreteOff), t), "not even the off frame")
+        assertEquals(before, ac.state.value)
+        assertEquals(emptyList(), ac.beeps(t, 1_200))
+        settle()
+        assertEquals(emptyList(), played, "no beep scheduled")
+
+        ac.unplug(false)
+        assertFalse(ac.unplugged.value)
+        val t2 = ns()
+        assertTrue(ac.receive(frame, t2))
+        assertEquals(AcState.COMFORT.copy(tempC = 24), ac.state.value)
+        assertEquals(t2 + 300_000_000L, ac.beeps(t2, 1_200).single().onsetNs)
+    }
+
+    @Test
+    fun theDemoPortGetsNoBeepFromAnUnpluggedAc() = runTest {
+        val ac = ac()
+        ac.unplug(true)
+        val port = DemoIrPort(ac, clock = { ns() }, pause = {})
+        val tx = port.transmit(lg.encode(AcState.COMFORT))
+        assertTrue(tx.ok, "the IR left the phone; only the AC didn't answer")
+        assertEquals(VirtualAc.INITIAL, ac.state.value)
+        assertEquals(emptyList(), port.beeps(tx.endNs, 1_200))
+    }
+
+    @Test
     fun theDemoPortSendsToTheVirtualAcAndHearsItsBeeps() = runTest {
         val ac = ac()
         val port = DemoIrPort(ac, clock = { ns() }, pause = {})

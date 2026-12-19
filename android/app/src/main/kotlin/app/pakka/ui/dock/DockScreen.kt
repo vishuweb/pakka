@@ -27,7 +27,7 @@ import java.time.ZoneId
 /**
  * The dock, in design A, the bedside clock (D-31; [BedsideDock]). The whole screen is the talk area (FR-IN-5): a tap
  * anywhere calls [onTalkAreaTap], with no ripple and no vibration. In demo mode [demoAc] is the virtual AC's state,
- * shown in a small pill at the top. [nowMs] is for the states gallery and previews; otherwise the clock follows the
+ * shown in a small pill at the top, which says "unplugged" instead when [demoUnplugged]. [nowMs] is for the states gallery and previews; otherwise the clock follows the
  * phone's time.
  */
 @Composable
@@ -41,6 +41,7 @@ fun DockScreen(
     demoAc: AcState? = null,
     notice: String? = null,
     nowMs: Long? = null,
+    demoUnplugged: Boolean = false,
 ) {
     val view = bedside(state, night, zone)
     // The clock ticks on the minute; the gallery and previews pass a fixed [nowMs].
@@ -75,7 +76,7 @@ fun DockScreen(
         ) {
             BedsideDock(
                 view, now, zone, bedsidePalette(night), night, receipt, demoAc, DemoMode.resultLabel(state), notice,
-                pressed = if (pressed) pressTarget(state) else Press.NONE, firstTime = firstTime,
+                demoUnplugged = demoUnplugged, pressed = if (pressed) pressTarget(state) else Press.NONE, firstTime = firstTime,
             )
         }
     }

@@ -941,6 +941,37 @@ class ActionRunnerTest {
         assertEquals(AcState.COMFORT, ac.state.value)
     }
 
+    @Test
+    fun anUnpluggedVirtualAcEndsFailedAndRaisesTheAlertOnce() = runTest {
+        val clockNs = { testScheduler.currentTime * 1_000_000L }
+        val ac = VirtualAc(lg, backgroundScope, clock = clockNs)
+        ac.unplug(true)
+        val port = DemoIrPort(ac, clock = clockNs, pause = {})
+        val base = LocalDate.of(2026, 12, 18).atTime(21, 30).atZone(zone).toInstant().toEpochMilli()
+        val voice = FakeVoice { 0 }
+        val trace = mutableListOf<String>()
+        val alerts = AlertQueue({ Consent(setOf(FaultType.AC_NOT_RESPONDING), camera = true, network = true) }, NightPolicy(), zone, { "k" })
+        val runner = ActionRunner(
+            scope = backgroundScope, ir = port, voice = voice, listener = FakeListener(ListenResult.Heard("सो रहा हूँ", ByteArray(0))),
+            grammar = IntentGrammar(Phrases.DEFAULT), planner = null, beeps = port, display = null,
+            alerts = alerts, trace = { trace += it },
+            night = NightPolicy(), clock = { base + testScheduler.currentTime }, zone = zone,
+            home = { Home(ac = lg) }, templates = { VirtualAc.TEMPLATES }, offTimer = FakeOffTimer(), simulated = true,
+            io = StandardTestDispatcher(testScheduler),
+        )
+        val states = mutableListOf<DockUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { runner.ui.collect { states += it } }
+        launch { runner.phase.first { it == DockPhase.ASKING }; delay(500); runner.taps.emit(TapAction.YES) }
+        runner.submit(ActionRequest.Tap)
+        while (trace.isEmpty()) delay(50)
+        assertEquals(DockUiState.Failed(DeviceGlyph.AC), states.last { it !is DockUiState.IdleDay })
+        assertTrue(states.none { it is DockUiState.Verified || it is DockUiState.Acknowledged }, "$states")
+        assertEquals(listOf(FaultType.AC_NOT_RESPONDING), alerts.snapshot().map { it.type })
+        assertEquals(VirtualAc.INITIAL, ac.state.value, "the unplugged AC changed nothing")
+        val line = trace.single()
+        assertTrue("\"retries\":1" in line && "\"simulated\":true" in line, line)
+    }
+
     // ---- pairing (A13) -------------------------------------------------------------------------------------------
 
     private class MemoryStore(var p: PairedAc? = null) : PairedAcStore {

@@ -2,6 +2,7 @@ package app.pakka.ui.dock
 
 import app.pakka.core.model.Plan
 import app.pakka.core.model.Step
+import app.pakka.demo.DemoMode
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
@@ -344,6 +345,17 @@ object BedsideSizes {
 
     /** The demo pill's "Simulated result" line, under the pill when upright. */
     const val DEMO_LINE_MM = 3.6f
+
+    /** The demo pill's words, the gap between them and its padding at each side (the border is drawn inside). */
+    const val DEMO_PILL_TEXT_MM = 4f
+    const val DEMO_PILL_GAP_MM = 2f
+    const val DEMO_PILL_PAD_X_MM = 3f
+
+    /** The demo pill's width on one line: "Demo" in Semibold, then [words] in Regular, at Mukta's own advance widths. */
+    fun demoPillWidthMm(words: List<String>): Float {
+        val em = widthEm(DemoMode.DEMO, semibold = true) + words.sumOf { widthEm(it, semibold = false).toDouble() }.toFloat()
+        return em * DEMO_PILL_TEXT_MM + words.size * DEMO_PILL_GAP_MM + 2 * DEMO_PILL_PAD_X_MM + FIT_SLACK_MM
+    }
 
     /** The line kept for a result's words, at the size of "Pakka" (P1-05). */
     fun resultLineMm() = CAPTION_GAP_MM + captionHeightMm(PAKKA_MM)

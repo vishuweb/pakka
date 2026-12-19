@@ -6,6 +6,7 @@ import app.pakka.core.model.FanLevel
 import app.pakka.core.model.Plan
 import app.pakka.core.model.PlanSource
 import app.pakka.core.model.Step
+import app.pakka.demo.DemoMode
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.test.Test
@@ -411,6 +412,16 @@ class BedsideTest {
     private val demoPill = 10.7f
 
     @Test
+    fun theUnpluggedDemoPillStaysOnOneLine() {
+        // A wrapped pill would grow taller and move the dock under it, and the pill never moves anything.
+        val words = listOf(DemoMode.VIRTUAL_AC, DemoMode.UNPLUGGED)
+        val upright = BedsideSizes.demoPillWidthMm(words)
+        assertTrue(upright <= portraitW, "upright the unplugged pill needs $upright of $portraitW mm")
+        val side = BedsideSizes.demoPillWidthMm(words + DemoMode.SIMULATED)
+        assertTrue(side <= landW, "on its side, with the result inline, it needs $side of $landW mm")
+    }
+
+    @Test
     fun theWidestTimeFitsTheClockWidth() {
         assertTrue(BedsideSizes.CLOCK_WIDTH_EM >= 2.35f, "\"10:00\" is 2.35 em in Mukta Medium")
     }
@@ -604,5 +615,26 @@ class BedsideTest {
         val glyph = BedsideSizes.glyphMm(text, col, h)
         assertTrue(BedsideSizes.valueTextMm(text, col, h, glyph) >= 20f)
         assertTrue(9f + 3f + BedsideSizes.captionHeightMm(9f) <= h, "the small clock and \"Pakka\" fit in the left half")
+    }
+
+    @Test
+    fun theDemoPillSaysUnpluggedInsteadOfTheVirtualDisplay() {
+        val on = AcState.COMFORT.copy(tempC = 24)
+        assertEquals("Demo, virtual AC 24 degree", demoPillLabel(on, unplugged = false, resultLabel = null))
+        assertEquals("Demo, virtual AC band", demoPillLabel(on.copy(power = false), unplugged = false, resultLabel = null))
+        val staged = demoPillLabel(on, unplugged = true, resultLabel = "Simulated result")
+        assertEquals("Demo, virtual AC unplugged, Simulated result", staged)
+        assertFalse("24" in staged, "no temperature while unplugged")
+        assertTrue("unplugged" in demoPillLabel(on.copy(power = false), unplugged = true, resultLabel = null))
+        assertFalse("band" in demoPillLabel(on.copy(power = false), unplugged = true, resultLabel = null))
+    }
+
+    @Test
+    fun theVisiblePillAndItsLabelMakeTheSameChoice() {
+        val on = AcState.COMFORT.copy(tempC = 24)
+        assertEquals(DemoPillShows.DIGITS, demoPillShows(on, unplugged = false))
+        assertEquals(DemoPillShows.OFF, demoPillShows(on.copy(power = false), unplugged = false))
+        assertEquals(DemoPillShows.UNPLUGGED, demoPillShows(on, unplugged = true))
+        assertEquals(DemoPillShows.UNPLUGGED, demoPillShows(on.copy(power = false), unplugged = true))
     }
 }

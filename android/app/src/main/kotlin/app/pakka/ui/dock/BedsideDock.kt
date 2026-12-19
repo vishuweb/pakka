@@ -123,6 +123,7 @@ fun BedsideDock(
     demoAc: AcState?,
     demoLabel: String?,
     notice: String?,
+    demoUnplugged: Boolean = false,
     pressed: Press = Press.NONE,
     firstTime: (Any) -> Boolean = { true },
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -149,7 +150,7 @@ fun BedsideDock(
     CompositionLocalProvider(LocalDemo provides demo, LocalFirstTime provides firstTime) {
         Column(Modifier.fillMaxSize().offset { shift.value }, horizontalAlignment = Alignment.CenterHorizontally) {
             // The demo label sits outside every animation: it is there in the same frame as the result, never faded.
-            if (demoAc != null) DemoPill(demoAc, demoLabel, p, inline = !portrait, keepLine = bottomRows)
+            if (demoAc != null) DemoPill(demoAc, demoUnplugged, demoLabel, p, inline = !portrait, keepLine = bottomRows)
             if (notice != null) Words(notice, 4f, p.muted)
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val oneMm = mm(1f)
@@ -809,26 +810,54 @@ private fun ReceiptFooter(r: ReceiptView, color: Color) {
     }
 }
 
+/** What the demo pill shows after "virtual AC": "unplugged", the virtual display's digits, or "band". */
+internal enum class DemoPillShows { UNPLUGGED, DIGITS, OFF }
+
+/** One choice for the visible pill and its TalkBack label, so the two never disagree. */
+internal fun demoPillShows(ac: AcState, unplugged: Boolean): DemoPillShows = when {
+    unplugged -> DemoPillShows.UNPLUGGED
+    ac.power -> DemoPillShows.DIGITS
+    else -> DemoPillShows.OFF
+}
+
+/** The demo pill's TalkBack label: unplugged, it says so instead of the virtual display's temperature or "band". */
+internal fun demoPillLabel(ac: AcState, unplugged: Boolean, resultLabel: String?): String =
+    "${DemoMode.DEMO}, ${DemoMode.VIRTUAL_AC} " +
+        when (demoPillShows(ac, unplugged)) {
+            DemoPillShows.UNPLUGGED -> DemoMode.UNPLUGGED
+            DemoPillShows.DIGITS -> "${ac.tempC} degree"
+            DemoPillShows.OFF -> BedsideCopy.OFF
+        } +
+        (resultLabel?.let { ", $it" } ?: "")
+
 /**
  * Demo mode (D-19): one small pill, never hidden, with the virtual AC's own display, so nothing passes as real. Never
  * faded or delayed; the virtual AC's digits change at once, like a real display. [keepLine]: upright, the line for
  * "Simulated result" is kept from Sending on, so the label arrives with the result without moving anything (P1-05).
+ * [unplugged]: the virtual AC was unplugged from the debug overlay, so the pill says "unplugged" in place of its
+ * display, and anyone looking at the dock can see the failure is staged.
  */
 @Composable
-private fun DemoPill(ac: AcState, resultLabel: String?, p: BedsidePalette, inline: Boolean, keepLine: Boolean) {
-    val label = "${DemoMode.DEMO}, ${DemoMode.VIRTUAL_AC} " + (if (ac.power) "${ac.tempC} degree" else BedsideCopy.OFF) +
-        (resultLabel?.let { ", $it" } ?: "")
+private fun DemoPill(ac: AcState, unplugged: Boolean, resultLabel: String?, p: BedsidePalette, inline: Boolean, keepLine: Boolean) {
+    val label = demoPillLabel(ac, unplugged, resultLabel)
     Column(Modifier.padding(bottom = mm(2f)).clearAndSetSemantics { contentDescription = label }, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
-            Modifier.border(mm(0.3f), p.line, RoundedCornerShape(percent = 50)).padding(horizontal = mm(3f), vertical = mm(1f)),
+            Modifier.border(mm(0.3f), p.line, RoundedCornerShape(percent = 50))
+                .padding(horizontal = mm(BedsideSizes.DEMO_PILL_PAD_X_MM), vertical = mm(1f)),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(mm(2f)),
+            horizontalArrangement = Arrangement.spacedBy(mm(BedsideSizes.DEMO_PILL_GAP_MM)),
         ) {
-            BasicText(DemoMode.DEMO, style = mmText(4f, p.accent, FontWeight.SemiBold))
-            BasicText(DemoMode.VIRTUAL_AC, style = mmText(4f, p.muted))
-            if (ac.power) SegmentDigits(ac.tempC, 4f, p.demoDigits) else BasicText(BedsideCopy.OFF, style = mmText(4f, p.muted))
+            val textMm = BedsideSizes.DEMO_PILL_TEXT_MM
+            BasicText(DemoMode.DEMO, style = mmText(textMm, p.accent, FontWeight.SemiBold))
+            BasicText(DemoMode.VIRTUAL_AC, style = mmText(textMm, p.muted))
+            when (demoPillShows(ac, unplugged)) {
+                // Upright it only just fits (BedsideTest); one line, so it can never make the pill taller.
+                DemoPillShows.UNPLUGGED -> BasicText(DemoMode.UNPLUGGED, style = mmText(textMm, p.muted), maxLines = 1, softWrap = false)
+                DemoPillShows.DIGITS -> SegmentDigits(ac.tempC, textMm, p.demoDigits)
+                DemoPillShows.OFF -> BasicText(BedsideCopy.OFF, style = mmText(textMm, p.muted))
+            }
             // On its side the label joins the pill's one line, so the result keeps its height.
-            if (inline && resultLabel != null) BasicText(resultLabel, style = mmText(4f, p.muted))
+            if (inline && resultLabel != null) BasicText(resultLabel, style = mmText(textMm, p.muted))
         }
         if (!inline) {
             if (resultLabel != null) Words(resultLabel, BedsideSizes.DEMO_LINE_MM, p.muted)
