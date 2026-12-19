@@ -27,6 +27,25 @@ data class BedsideView(
      * can stay up all day.
      */
     val burnIn: Boolean = clock == ClockSize.LARGE,
+    /** Rows kept for what this state may gain next (motion plan P1-05). */
+    val reserve: Reserve = Reserve(),
+)
+
+/**
+ * Room a state keeps for what it may gain next, so a row fades in where it will sit and the value never moves or
+ * shrinks when it arrives (motion plan P1-05). Space only: nothing is hidden or delayed.
+ */
+data class Reserve(
+    /** The receipt row at the bottom: Sending and every result, so the receipt fades in under a still value. */
+    val receipt: Boolean = false,
+    /** One line at the size of "Pakka" for the result's words: Sending (empty) and every result. */
+    val resultLine: Boolean = false,
+    /** The "Haan" pill and its hint (two lines upright): the read-back keeps what the yes wait adds. */
+    val yes: Boolean = false,
+    /** An empty glyph-sized place beside the device, where Sending's IR arcs fade in: the read-back and the yes wait. */
+    val mark: Boolean = false,
+    /** The line under the listening button at the live words' largest size, so the button never moves (D3). */
+    val words: Boolean = false,
 )
 
 enum class ClockSize { LARGE, SMALL, NONE }
@@ -151,8 +170,10 @@ private val BURN_IN = listOf(0 to 0, 1 to 0, 1 to 1, 0 to 1, -1 to 1, -1 to 0, -
 /** Design A for one state. [render] still decides which states show the receipt. */
 fun bedside(s: DockUiState, night: Boolean, zone: ZoneId): BedsideView {
     val receipt = render(s, night, zone).receipt
-    fun active(hero: Hero, caption: String?, tone: Tone = Tone.NORMAL) =
-        BedsideView(ClockSize.SMALL, weekday = false, emptyList(), hero, caption, yes = false, tone, receipt)
+    // Sending and the results keep the same rows, so the value's box is the same when the result arrives.
+    val resultRows = Reserve(receipt = true, resultLine = true)
+    fun active(hero: Hero, caption: String?, tone: Tone = Tone.NORMAL, reserve: Reserve = resultRows) =
+        BedsideView(ClockSize.SMALL, weekday = false, emptyList(), hero, caption, yes = false, tone, receipt, reserve = reserve)
     return when (s) {
         is DockUiState.IdleDay -> BedsideView(
             ClockSize.LARGE, weekday = true, idleChips(s.setpoint, s.acOff, s.offAtMs, zone),
@@ -165,8 +186,8 @@ fun bedside(s: DockUiState, night: Boolean, zone: ZoneId): BedsideView {
         )
         // "Boliye" until the first word is heard; then the words, which stay while the request is worked out (D3).
         is DockUiState.Listening -> (
-            if (s.segments > 0) active(Hero.Mic(MicState.LISTENING), BedsideCopy.SPEAK.takeIf { s.words == null })
-            else active(Hero.Mic(MicState.THINKING), null)
+            if (s.segments > 0) active(Hero.Mic(MicState.LISTENING), BedsideCopy.SPEAK.takeIf { s.words == null }, reserve = Reserve(words = true))
+            else active(Hero.Mic(MicState.THINKING), null, reserve = Reserve(words = true))
             ).copy(words = s.words)
         is DockUiState.ReadBack -> plan(s.plan, yes = false, zone)
         is DockUiState.WaitingYes -> plan(s.plan, yes = true, zone)
@@ -184,7 +205,7 @@ fun bedside(s: DockUiState, night: Boolean, zone: ZoneId): BedsideView {
         is DockUiState.Failed -> active(Hero.Value(s.device, null, StateGlyph.CROSS), BedsideCopy.noAnswer(s.device), Tone.FAULT)
         DockUiState.Chup -> BedsideView(ClockSize.NONE, weekday = false, emptyList(), Hero.None, null, yes = false, Tone.NORMAL, receipt = false)
         // While nothing is set up this is the daytime idle dock (D9), up all day, so it moves like the idle clock.
-        is DockUiState.SetupNeeded -> active(s.qr?.let { Hero.Qr(it) } ?: Hero.Value(DeviceGlyph.PHONE_WRENCH, null, null), BedsideCopy.SETUP)
+        is DockUiState.SetupNeeded -> active(s.qr?.let { Hero.Qr(it) } ?: Hero.Value(DeviceGlyph.PHONE_WRENCH, null, null), BedsideCopy.SETUP, reserve = Reserve())
             .copy(burnIn = true)
     }
 }
@@ -250,6 +271,7 @@ private fun plan(p: Plan, yes: Boolean, zone: ZoneId): BedsideView {
     return BedsideView(
         ClockSize.SMALL, weekday = false, chips, hero,
         if (yes) BedsideCopy.YES_HINT else null, yes, Tone.NORMAL, receipt = false,
+        reserve = Reserve(yes = true, mark = true),
     )
 }
 
@@ -309,6 +331,28 @@ object BedsideSizes {
     }
 
     fun captionHeightMm(sizeMm: Float = CAPTION_MM) = sizeMm * LINE
+
+    /** "Pakka" is larger than the other result words. */
+    const val PAKKA_MM = 9f
+
+    /** The gap above a line of words under the centre. */
+    const val CAPTION_GAP_MM = 3f
+
+    /** The receipt's text and icons, and the row it takes with its gap above (D12). */
+    const val RECEIPT_TEXT_MM = 4.2f
+    const val RECEIPT_ROW_MM = 2f + RECEIPT_TEXT_MM * LINE
+
+    /** The demo pill's "Simulated result" line, under the pill when upright. */
+    const val DEMO_LINE_MM = 3.6f
+
+    /** The line kept for a result's words, at the size of "Pakka" (P1-05). */
+    fun resultLineMm() = CAPTION_GAP_MM + captionHeightMm(PAKKA_MM)
+
+    /** Upright, the "Haan" pill and its hint, which wraps to two lines (P1-05). */
+    fun yesBlockMm() = GAP_MM + YES_PILL_MM + CAPTION_GAP_MM + 2 * captionHeightMm()
+
+    /** The line under the listening button, at the live words' largest size (P1-05, D3). */
+    fun wordsLineMm() = CAPTION_GAP_MM + LIVE_MAX_MM * LINE
 
     /** The round button: [DISC_MM] while waiting, larger while listening, never wider or taller than its box. */
     fun discMm(state: MicState, wMm: Float, hMm: Float) =

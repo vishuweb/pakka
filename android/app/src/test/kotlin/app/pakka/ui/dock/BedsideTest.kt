@@ -207,6 +207,90 @@ class BedsideTest {
         }
     }
 
+    /**
+     * The truth gate every animation hangs on (motion plan): green, the display tick and "Pakka" come only from
+     * Verified, a display reading, by day and at night, in every state the gallery shows.
+     */
+    @Test
+    fun successTheTickAndPakkaComeOnlyFromVerified() {
+        for ((name, s, _) in GalleryStates.all) {
+            for (night in listOf(false, true)) {
+                val v = b(s, night)
+                val verified = s is DockUiState.Verified
+                val mark = (v.hero as? Hero.Value)?.mark
+                assertEquals(verified, v.tone == Tone.SUCCESS, "$name, night $night")
+                assertEquals(verified, mark == StateGlyph.DISPLAY_TICK, "$name, night $night")
+                assertEquals(verified, v.caption == BedsideCopy.PAKKA, "$name, night $night")
+                if (v.yes) assertNull(mark, "the \"Haan\" wait shows no result glyph: $name")
+            }
+        }
+        for (s in listOf(DockUiState.Acknowledged(26), DockUiState.SentUnconfirmed(DeviceGlyph.FAN, 2), DockUiState.Failed(DeviceGlyph.AC))) {
+            for (night in listOf(false, true)) assertTrue(b(s, night).tone != Tone.SUCCESS, "$s, night $night")
+        }
+    }
+
+    // ---- rows kept for what a state gains next (motion plan P1-05) ------------------------------------------------
+
+    private val results = listOf(
+        DockUiState.Acknowledged(26), DockUiState.Acknowledged(null, DeviceGlyph.TV), DockUiState.Verified(26),
+        DockUiState.SentUnconfirmed(DeviceGlyph.FAN, 2), DockUiState.Failed(DeviceGlyph.AC),
+    )
+    private val sending = listOf(
+        DockUiState.Sending(DeviceGlyph.AC, 26), DockUiState.Sending(DeviceGlyph.AC_OFF, null), DockUiState.Sending(DeviceGlyph.FAN, null),
+        DockUiState.Sending(DeviceGlyph.TV, null),
+    )
+
+    @Test
+    fun fromSendingOnTheResultLineAndTheReceiptRowAreKept() {
+        for (night in listOf(false, true)) {
+            for (s in sending + results) {
+                val r = b(s, night).reserve
+                assertTrue(r.receipt, "$s keeps the receipt row")
+                assertTrue(r.resultLine, "$s keeps a line at the size of \"Pakka\"")
+                assertFalse(r.yes, "$s keeps no \"Haan\" row")
+                assertFalse(r.mark)
+                assertFalse(r.words)
+            }
+            // So the value has the same box in Sending and in every result: it never jumps or shrinks at the result.
+            for (s in results) assertEquals(b(DockUiState.Sending(DeviceGlyph.AC, 26), night).reserve, b(s, night).reserve, "$s")
+        }
+    }
+
+    @Test
+    fun theReadBackKeepsTheRoomTheYesWaitFills() {
+        for (night in listOf(false, true)) {
+            for (s in listOf(DockUiState.ReadBack(bedtime), DockUiState.WaitingYes(bedtime))) {
+                val r = b(s, night).reserve
+                assertTrue(r.yes, "$s keeps the pill and its hint")
+                assertTrue(r.mark, "$s keeps a place for the IR arcs beside the device")
+                assertFalse(r.resultLine)
+                assertFalse(r.words)
+            }
+            assertEquals(b(DockUiState.ReadBack(bedtime), night).reserve, b(DockUiState.WaitingYes(bedtime), night).reserve)
+        }
+    }
+
+    @Test
+    fun listeningKeepsTheLineUnderTheButtonAtTheWordsLargestSize() {
+        for (s in listOf(DockUiState.Listening(4), DockUiState.Listening(4, "AC 24 kar do"), DockUiState.Listening(0), DockUiState.Listening(0, "AC"))) {
+            val r = b(s).reserve
+            assertTrue(r.words, "$s")
+            assertFalse(r.yes || r.resultLine || r.receipt || r.mark, "$s")
+        }
+    }
+
+    /** The "Haan" row is kept only while a yes is asked for, so it never suggests one anywhere else. */
+    @Test
+    fun onlyTheReadBackAndTheYesWaitKeepTheYesRow() {
+        for ((name, s, night) in GalleryStates.all) {
+            val keeps = b(s, night).reserve.yes
+            assertEquals(s is DockUiState.ReadBack || s is DockUiState.WaitingYes, keeps, name)
+        }
+        for (s in listOf(DockUiState.IdleDay(26), DockUiState.IdleNight(26, acOff = false), DockUiState.Chup, DockUiState.SetupNeeded())) {
+            assertEquals(Reserve(), b(s).reserve, "$s")
+        }
+    }
+
     /** D-32: only the result states take the night's brighter result colour; questions and idle stay the dim red. */
     @Test
     fun onlyResultsUseAResultTone() {
@@ -359,17 +443,99 @@ class BedsideTest {
 
     @Test
     fun theBedtimeYesScreenLeavesRoomForTheValue() {
-        val v = b(DockUiState.WaitingYes(bedtime))
-        val fixed = BedsideSizes.SMALL_CLOCK_MM + 2f + 3f + BedsideSizes.chipsHeightMm(v.chips, portraitW) + BedsideSizes.GAP_MM +
-            BedsideSizes.YES_PILL_MM + 3f + 2 * BedsideSizes.captionHeightMm()   // the hint may wrap to two lines
-        val box = portraitH - demoPill - fixed
-        val hero = v.hero as Hero.Value
-        val text = BedsideSizes.valueText(hero)!!
-        val glyph = BedsideSizes.glyphMm(text, portraitW, box)
-        val size = BedsideSizes.valueTextMm(text, portraitW, box, glyph)
-        assertTrue(box > 20f, "the value gets $box mm")
-        assertTrue(glyph + 2f + size <= box + 0.01f)
-        assertTrue(size >= 15f, "26° stays big: $size mm")
+        // The read-back keeps the same rows (P1-05), so this is its box too.
+        for (s in listOf(DockUiState.ReadBack(bedtime), DockUiState.WaitingYes(bedtime))) {
+            val v = b(s)
+            assertTrue(v.reserve.yes)
+            val fixed = BedsideSizes.SMALL_CLOCK_MM + 2f + 3f + BedsideSizes.chipsHeightMm(v.chips, portraitW) + BedsideSizes.yesBlockMm()
+            assertEquals(BedsideSizes.GAP_MM + BedsideSizes.YES_PILL_MM + 3f + 2 * BedsideSizes.captionHeightMm(), BedsideSizes.yesBlockMm(), 0.001f, "the hint may wrap to two lines")
+            val box = portraitH - demoPill - fixed
+            val hero = v.hero as Hero.Value
+            val text = BedsideSizes.valueText(hero)!!
+            val glyph = BedsideSizes.glyphMm(text, portraitW, box)
+            val size = BedsideSizes.valueTextMm(text, portraitW, box, glyph)
+            assertTrue(box > 20f, "the value gets $box mm")
+            assertTrue(glyph + 2f + size <= box + 0.01f)
+            assertTrue(size >= 15f, "26° stays big: $size mm")
+            // The empty place kept for the IR arcs fits beside the device.
+            assertTrue(glyph * 2.3f <= portraitW, "device, gap and mark slot in $portraitW mm")
+        }
+    }
+
+    /** Sending and its result keep the same rows (P1-05), so the value's box, and so its size, is the same in both. */
+    @Test
+    fun sendingAndItsResultGiveTheValueTheSameBigBox() {
+        val demoLine = BedsideSizes.DEMO_LINE_MM * BedsideSizes.LINE
+        for (demo in listOf(false, true)) {
+            // Upright: the small clock, then the value, the result line and the receipt row; with the demo pill and its
+            // result line kept too.
+            val up = portraitH - (if (demo) demoPill + demoLine else 0f) - BedsideSizes.SMALL_CLOCK_MM - 2f -
+                BedsideSizes.resultLineMm() - BedsideSizes.RECEIPT_ROW_MM
+            // On its side the value has the right half's full height above the receipt row.
+            val side = landH - (if (demo) demoPill else 0f) - BedsideSizes.RECEIPT_ROW_MM
+            for ((w, h) in listOf(portraitW to up, landW / 2 to side)) {
+                for (s in listOf(DockUiState.Sending(DeviceGlyph.AC, 26), DockUiState.Verified(26), DockUiState.Acknowledged(26))) {
+                    val text = BedsideSizes.valueText(b(s).hero as Hero.Value)!!
+                    val glyph = BedsideSizes.glyphMm(text, w, h)
+                    val size = BedsideSizes.valueTextMm(text, w, h, glyph)
+                    assertTrue(size >= 20f, "$s in $w x $h mm, demo $demo: $size mm")
+                    assertTrue(glyph + 2f + size <= h + 0.01f)
+                }
+            }
+            // On its side the result's words sit under the small clock, in the left half.
+            assertTrue(9f + BedsideSizes.resultLineMm() <= side, "the small clock and \"Pakka\" fit in the left half")
+        }
+        assertEquals(3f + 9f * BedsideSizes.LINE, BedsideSizes.resultLineMm(), 0.001f)
+        assertEquals(2f + 4.2f * BedsideSizes.LINE, BedsideSizes.RECEIPT_ROW_MM, 0.001f)
+    }
+
+    /**
+     * As Sending arrives the plan's rows fade out in their own room for 150 ms (P1-08). The receipt row, and upright in
+     * the demo the "Simulated result" line, are kept only once they have gone, so during the fade the value keeps the
+     * yes wait's box, then grows once: it never shrinks on the way, and on its side the chips still fit their row.
+     */
+    @Test
+    fun asSendingArrivesTheValueNeverShrinksWhileThePlanRowsFade() {
+        val yes = b(DockUiState.WaitingYes(bedtime))
+        val sending = b(DockUiState.Sending(DeviceGlyph.AC, 26))
+        val demoLine = BedsideSizes.DEMO_LINE_MM * BedsideSizes.LINE
+        // The value's box for a frame showing [v], with the plan's rows still there or not.
+        fun upright(v: BedsideView, planShown: Boolean, demo: Boolean): Float {
+            val bottom = keepsReceiptRow(v, planShown)
+            val plan = if (planShown) 3f + BedsideSizes.chipsHeightMm(yes.chips, portraitW) + BedsideSizes.yesBlockMm() else 0f
+            val result = if (v.reserve.resultLine) BedsideSizes.resultLineMm() else 0f
+            return portraitH - (if (demo) demoPill + (if (bottom) demoLine else 0f) else 0f) - BedsideSizes.SMALL_CLOCK_MM - 2f -
+                maxOf(plan, result) - (if (bottom) BedsideSizes.RECEIPT_ROW_MM else 0f)
+        }
+        fun side(v: BedsideView, planShown: Boolean, demo: Boolean): Float =
+            landH - (if (demo) demoPill else 0f) - (if (keepsReceiptRow(v, planShown)) BedsideSizes.RECEIPT_ROW_MM else 0f) -
+                (if (planShown) 3f + BedsideSizes.YES_PILL_MM else 0f)
+        fun size(w: Float, h: Float) = BedsideSizes.valueTextMm("26°", w, h, BedsideSizes.glyphMm("26°", w, h))
+        for (demo in listOf(false, true)) {
+            val up = listOf(upright(yes, true, demo), upright(sending, true, demo), upright(sending, false, demo))
+            val side = listOf(side(yes, true, demo), side(sending, true, demo), side(sending, false, demo))
+            for ((w, boxes) in listOf(portraitW to up, landW / 2 to side)) {
+                val (waiting, fading, after) = boxes
+                assertEquals(waiting, fading, 0.001f, "the value keeps its box while the rows fade, $w mm wide, demo $demo")
+                assertTrue(after >= waiting, "then it only grows: $waiting -> $after mm, demo $demo")
+                assertTrue(size(w, after) >= size(w, waiting), "demo $demo")
+            }
+            assertTrue(BedsideSizes.chipsHeightMm(yes.chips, landW / 2) <= side[1], "on its side the fading chips fit, demo $demo")
+        }
+    }
+
+    /** The line under the listening button is kept at the words' largest size, so the button never moves or shrinks. */
+    @Test
+    fun theListeningButtonKeepsItsSizeWhenWordsArrive() {
+        val line = BedsideSizes.wordsLineMm()
+        assertEquals(3f + BedsideSizes.LIVE_MAX_MM * BedsideSizes.LINE, line, 0.001f)
+        assertTrue(line >= 3f + BedsideSizes.captionHeightMm(), "\"Boliye\" fits the same line")
+        for (h in listOf(landH, landH - demoPill)) {
+            val disc = BedsideSizes.discMm(MicState.LISTENING, landW / 2, h - line)
+            assertTrue(disc >= BedsideSizes.DISC_MM, "on its side, h = $h: $disc mm is no smaller than the idle button")
+        }
+        val upright = BedsideSizes.discMm(MicState.LISTENING, portraitW, portraitH - demoPill - BedsideSizes.SMALL_CLOCK_MM - 2f - line)
+        assertTrue(upright >= BedsideSizes.DISC_MM, "upright: $upright mm")
     }
 
     @Test
@@ -397,7 +563,8 @@ class BedsideTest {
     fun onItsSideTheYesScreenKeepsTheValueReadable() {
         val v = b(DockUiState.WaitingYes(bedtime))
         for (h in listOf(landH, landH - demoPill)) {
-            val row = h - 3f - BedsideSizes.YES_PILL_MM   // "Haan" and its line run along the bottom
+            // "Haan" and its line run along the bottom; the read-back keeps the same row (P1-05).
+            val row = h - 3f - BedsideSizes.YES_PILL_MM
             val col = landW / 2
             assertTrue(BedsideSizes.chipsHeightMm(v.chips, col) <= row, "the plan's chips fit beside the value")
             val text = BedsideSizes.valueText(v.hero as Hero.Value)!!

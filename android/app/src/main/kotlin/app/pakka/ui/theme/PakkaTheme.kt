@@ -8,6 +8,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
@@ -67,5 +68,8 @@ fun PakkaTheme(dark: Boolean = isSystemInDarkTheme(), dynamicColor: Boolean = tr
         dark -> PakkaDark
         else -> PakkaLight
     }
-    MaterialTheme(colorScheme = scheme, content = content)
+    // Whether the phone's animations are on, for every screen under the theme (motion plan P1-01).
+    CompositionLocalProvider(LocalAnimationsOn provides rememberAnimationsOn()) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
 }
