@@ -154,15 +154,16 @@ fun BedsideDock(
     )
     SideEffect { last.value = view }
     val demo = demoAc != null
-    // The plan's rows, here so the rows below know when they have gone: the receipt's row (and upright in the demo the
-    // "Simulated result" line) is kept only then, so the value's box changes once as Sending arrives (P1-05, P1-08).
+    // The plan's rows, here so the rows below know when they have gone: the receipt's row is kept only then, so the
+    // value's box changes once as Sending arrives (P1-05, P1-08).
     val plan = rememberPlanRows(view)
     val bottomRows = keepsReceiptRow(view, plan.shown != null)
     val target = rememberUpdatedState(view)
     CompositionLocalProvider(LocalDemo provides demo, LocalFirstTime provides firstTime) {
         Column(Modifier.fillMaxSize().offset { shift.value }, horizontalAlignment = Alignment.CenterHorizontally) {
-            // The demo label sits outside every animation: it is there in the same frame as the result, never faded.
-            if (demoAc != null) DemoPill(demoAc, demoUnplugged, demoLabel, p, inline = !portrait, keepLine = bottomRows)
+            // The demo label sits outside every animation: it is there in the same frame as the result, never faded. Upright
+            // it is under the result's words (S7-4), so nothing under the pill changes and the small clock stays put.
+            if (demoAc != null) DemoPill(demoAc, demoUnplugged, demoLabel, p, inline = !portrait)
             if (notice != null) Words(notice, 4f, p.muted)
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val oneMm = mm(1f)
@@ -189,7 +190,7 @@ fun BedsideDock(
                     Box(Modifier.fillMaxSize().goneOnLeaving(this) { goneAtOnce(v, target.value, demo) }) {
                         when {
                             v.clock == ClockSize.NONE -> Unit
-                            portrait -> Portrait(v, plan, nowMs, zone, p, night, pressed, wMm, hMm, taps)
+                            portrait -> Portrait(v, plan, nowMs, zone, p, night, pressed, wMm, hMm, taps, demoLabel)
                             else -> Landscape(v, plan, nowMs, zone, p, night, pressed, wMm, hMm, taps)
                         }
                     }
@@ -250,7 +251,7 @@ private fun <T : Any> rememberLast(v: T?): T? {
 @Composable
 private fun Portrait(
     v: BedsideView, plan: PlanRowsState, nowMs: Long, zone: ZoneId, p: BedsidePalette, night: Boolean, pressed: Press, wMm: Float, hMm: Float,
-    taps: DockTaps,
+    taps: DockTaps, demoLabel: String?,
 ) =
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (v.clock == ClockSize.LARGE) {
@@ -286,10 +287,14 @@ private fun Portrait(
                             YesBlock(shown, p, night, pressed == Press.YES_PILL)
                         }
                     }
-                    // D6: under a failure, 'Phir se' and then the remote line.
-                    if (v.reserve.resultLine) ResultLine(v, p, night) { s ->
-                        RetryIn(s.retry, p, night, taps.onRetry)
-                        Hint(s, p)
+                    // D6: under a failure, 'Phir se' and then the remote line. In the demo, "Simulated result" right under
+                    // them, its line kept from Sending on and outside every animation (S7-4).
+                    if (v.reserve.resultLine) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        ResultLine(v, p, night, wMm) { s ->
+                            RetryIn(s.retry, p, night, taps.onRetry)
+                            Hint(s, p)
+                        }
+                        if (LocalDemo.current) DemoResultLine(demoLabel, p)
                     }
                 }
                 // The setup screen's line, and power-back's with its stop line (D10); the button's line is part of the
@@ -360,7 +365,7 @@ private fun Landscape(
                             }
                         }
                         // D6: the remote line under the fault line; 'Phir se' goes under the device on the right.
-                        if (v.reserve.resultLine) ResultLine(v, p, night) { s -> Hint(s, p) }
+                        if (v.reserve.resultLine) ResultLine(v, p, night, colW) { s -> Hint(s, p) }
                     }
                     if (wordsLeft && !v.reserve.resultLine) {
                         Caption(v, p)
@@ -471,7 +476,7 @@ private fun HintIn(v: BedsideView, p: BedsidePalette, modifier: Modifier = Modif
  * only once its tick has drawn, and by day with a small settle from 94% (P1-07). At night they only fade.
  */
 @Composable
-private fun ResultLine(v: BedsideView, p: BedsidePalette, night: Boolean, under: @Composable (BedsideView) -> Unit = {}) =
+private fun ResultLine(v: BedsideView, p: BedsidePalette, night: Boolean, wMm: Float, under: @Composable (BedsideView) -> Unit = {}) =
     Box(Modifier.heightIn(min = mm(BedsideSizes.resultLineMm())), contentAlignment = Alignment.TopCenter) {
         val demo = LocalDemo.current
         AnimatedContent(
@@ -496,7 +501,7 @@ private fun ResultLine(v: BedsideView, p: BedsidePalette, night: Boolean, under:
         ) { s ->
             // A column, so the gap above the words keeps its place inside the line kept for them.
             Column(Modifier.goneOnLeaving(this) { leavesAtOnce(s, demo) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                Caption(s, p)
+                Caption(s, p, wMm)
                 under(s)
             }
         }
@@ -629,14 +634,30 @@ private fun WordsLine(v: BedsideView, p: BedsidePalette, wMm: Float) =
         }
     }
 
-/** The one line under the centre. Idle words are quiet; every other line is in its tone's colour (UI-UX §6, D-32). */
+/**
+ * The one line under the centre. Idle words are quiet; every other line is in its tone's colour (UI-UX §6, D-32).
+ * [wMm]: the width of a result's line, so a beep's or a send's words are sized to it (S7-7); "Pakka" stays the
+ * largest, and the failed screen's words keep the caption size (its cross, colour and missing number tell it apart).
+ */
 @Composable
-private fun Caption(v: BedsideView, p: BedsidePalette) {
+private fun Caption(v: BedsideView, p: BedsidePalette, wMm: Float? = null) {
     val text = v.caption ?: return
     Spacer(Modifier.height(mm(CAPTION_GAP_MM)))
     val color = if (v.clock == ClockSize.LARGE) p.muted else toneColor(v.tone, p)
-    Words(text, if (v.tone == Tone.SUCCESS) BedsideSizes.PAKKA_MM else CAPTION_MM, color)
+    val size = when {
+        v.tone == Tone.SUCCESS -> BedsideSizes.PAKKA_MM
+        v.tone == Tone.RESULT && wMm != null -> BedsideSizes.resultWordsMm(text, wMm)
+        else -> CAPTION_MM
+    }
+    Words(text, size, color)
 }
+
+/** Upright in the demo: "Simulated result" in the text colour under a result's words; an empty line at Sending. */
+@Composable
+private fun DemoResultLine(label: String?, p: BedsidePalette) =
+    Box(Modifier.height(mm(BedsideSizes.demoResultLineMm())), contentAlignment = Alignment.BottomCenter) {
+        if (label != null) Words(label, CAPTION_MM, p.text)
+    }
 
 /** One more line under the centre's words, in the text colour: what the parent can do now (D6, D10). */
 @Composable
@@ -1029,9 +1050,9 @@ private fun ChipView(c: Chip, p: BedsidePalette) {
 }
 
 /**
- * What one action used, as one quiet line at the bottom: mic seconds, frames read then deleted, network sends. About
- * 10 s after the result it fades out (D12) but keeps its room, so the value above never moves. The 10 s is the
- * runner's clock; only the fade is an animation.
+ * What one action used, as one quiet line at the bottom ([receiptItems]): mic seconds, photos read then deleted, sends
+ * over the internet. About 10 s after the result it fades out (D12) but keeps its room, so the value above never
+ * moves. The 10 s is the runner's clock; only the fade is an animation.
  */
 @Composable
 private fun ReceiptFooter(r: ReceiptView, color: Color) {
@@ -1048,15 +1069,18 @@ private fun ReceiptFooter(r: ReceiptView, color: Color) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(mm(1.5f)),
     ) {
-        Canvas(Modifier.size(icon)) { micIcon(color) }
-        BasicText("${r.micSeconds} s", style = style)
-        Spacer(Modifier.width(mm(2f)))
-        Canvas(Modifier.size(icon)) { cameraIcon(color) }
-        BasicText("${r.frames}", style = style)
-        Canvas(Modifier.size(icon)) { binIcon(color) }
-        Spacer(Modifier.width(mm(2f)))
-        Canvas(Modifier.size(icon)) { sendIcon(color, crossed = r.networkSends == 0) }
-        if (r.networkSends > 0) BasicText("${r.networkSends}", style = style)
+        for (item in receiptItems(r)) {
+            if (item.kind == ReceiptItem.Kind.CAMERA || item.kind == ReceiptItem.Kind.CLOUD) Spacer(Modifier.width(mm(2f)))
+            Canvas(Modifier.size(icon)) {
+                when (item.kind) {
+                    ReceiptItem.Kind.MIC -> micIcon(color)
+                    ReceiptItem.Kind.CAMERA -> cameraIcon(color)
+                    ReceiptItem.Kind.BIN -> binIcon(color)
+                    ReceiptItem.Kind.CLOUD -> cloudIcon(color)
+                }
+            }
+            item.text?.let { BasicText(it, style = style) }
+        }
     }
 }
 
@@ -1082,13 +1106,13 @@ internal fun demoPillLabel(ac: AcState, unplugged: Boolean, resultLabel: String?
 
 /**
  * Demo mode (D-19): one small pill, never hidden, with the virtual AC's own display, so nothing passes as real. Never
- * faded or delayed; the virtual AC's digits change at once, like a real display. [keepLine]: upright, the line for
- * "Simulated result" is kept from Sending on, so the label arrives with the result without moving anything (P1-05).
+ * faded or delayed; the virtual AC's digits change at once, like a real display. On its side the result's label
+ * "Simulated result" joins the pill's line; upright it goes under the result's words ([DemoResultLine], S7-4).
  * [unplugged]: the virtual AC was unplugged from the debug overlay, so the pill says "unplugged" in place of its
  * display, and anyone looking at the dock can see the failure is staged.
  */
 @Composable
-private fun DemoPill(ac: AcState, unplugged: Boolean, resultLabel: String?, p: BedsidePalette, inline: Boolean, keepLine: Boolean) {
+private fun DemoPill(ac: AcState, unplugged: Boolean, resultLabel: String?, p: BedsidePalette, inline: Boolean) {
     val label = demoPillLabel(ac, unplugged, resultLabel)
     Column(Modifier.padding(bottom = mm(2f)).clearAndSetSemantics { contentDescription = label }, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
@@ -1108,10 +1132,6 @@ private fun DemoPill(ac: AcState, unplugged: Boolean, resultLabel: String?, p: B
             }
             // On its side the label joins the pill's one line, so the result keeps its height.
             if (inline && resultLabel != null) BasicText(resultLabel, style = mmText(textMm, p.muted))
-        }
-        if (!inline) {
-            if (resultLabel != null) Words(resultLabel, BedsideSizes.DEMO_LINE_MM, p.muted)
-            else if (keepLine) Spacer(Modifier.height(mm(BedsideSizes.DEMO_LINE_MM * BedsideSizes.LINE)))
         }
     }
 }

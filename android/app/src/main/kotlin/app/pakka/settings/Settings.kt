@@ -3,7 +3,9 @@ package app.pakka.settings
 import android.content.Context
 import androidx.core.content.edit
 import app.pakka.camera.DisplayCheck
+import app.pakka.core.alerts.FaultType
 import app.pakka.setup.SetupCopy
+import app.pakka.ui.setup.ALERT_TEXT
 import java.time.LocalTime
 
 /**
@@ -31,6 +33,9 @@ object SettingsStatus {
         approved == 1 -> "On for 1 kind"
         else -> "On for $approved kinds"
     }
+
+    /** The approved kinds Pakka really sends: a Haan for one it never raises yet turns nothing on (S7-12). */
+    fun sentKinds(allowed: Set<FaultType>): Int = allowed.count { ALERT_TEXT.getValue(it).raisedYet }
 
     /**
      * The display check's words, the same as on its own screen (C2): "On" carries the number the display showed when

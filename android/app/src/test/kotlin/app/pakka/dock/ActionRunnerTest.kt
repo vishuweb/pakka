@@ -1,22 +1,23 @@
 package app.pakka.dock
 
-import kotlin.test.assertNotEquals
-import app.pakka.core.input.TapMeaning
 import app.pakka.core.alerts.AlertQueue
 import app.pakka.core.alerts.Consent
 import app.pakka.core.alerts.FaultType
 import app.pakka.core.alerts.PendingAlert
 import app.pakka.core.audio.BeepEvent
 import app.pakka.core.audio.BeepKind
+import app.pakka.core.audio.dsp.BeepTemplate
 import app.pakka.core.audio.dsp.Synth
 import app.pakka.core.audio.dsp.ToneOnsetDetector
 import app.pakka.core.input.DockPhase
 import app.pakka.core.input.Pick
 import app.pakka.core.input.TapAction
+import app.pakka.core.input.TapMeaning
 import app.pakka.core.ir.Encoders
 import app.pakka.core.ir.FakeIrPort
 import app.pakka.core.ir.fan.AtombergFan
 import app.pakka.core.ir.tv.LgTv
+import app.pakka.core.ir.tv.TataPlayBox
 import app.pakka.core.ir.tv.TvKey
 import app.pakka.core.model.AcState
 import app.pakka.core.model.DisplayRead
@@ -45,6 +46,7 @@ import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -162,6 +164,8 @@ class ActionRunnerTest {
         chup: () -> Boolean = { false },
         /** D11: the bedtime tile switched on in Settings; a test may change it. */
         var bedtimeTile: Boolean = false,
+        /** The AC's learned beeps; none means no beep can confirm a send (SENT at best). */
+        templates: Map<BeepKind, BeepTemplate> = VirtualAc.TEMPLATES,
     ) {
         /** TV sound levels (dBFS) for each mic window, in order; null once they run out (no mic). */
         val levels = ArrayDeque(levels)
@@ -193,7 +197,7 @@ class ActionRunnerTest {
             scope = scope.backgroundScope, ir = port, voice = voice, listener = listener,
             grammar = IntentGrammar(Phrases.DEFAULT), planner = planner, beeps = beeps, display = display,
             alerts = alerts, trace = { trace += it }, night = NightPolicy(), clock = clock, zone = zone,
-            home = { this.home }, templates = { VirtualAc.TEMPLATES }, offTimer = offTimer,
+            home = { this.home }, templates = { templates }, offTimer = offTimer,
             io = StandardTestDispatcher(scope.testScheduler), sendAlert = sendAlert,
             elapsedMs = { scope.testScheduler.currentTime },
             soundLevel = { ms -> windows += ms; delay(ms); this.levels.removeFirstOrNull() },
@@ -889,7 +893,8 @@ class ActionRunnerTest {
         r.done(2)
         assertEquals(2, r.listen.listens)
         assertFalse("\"path\":\"retry\"" in r.trace[1], r.trace[1])
-        assertFalse(Clip.Num(26) in r.voice.said[said + 1], "${r.voice.said}")
+        // A retry reads the old plan back at once; this one listened first (the earcon), then made the evening offer.
+        assertEquals(VoiceLines.earcon(), r.voice.said[said], "${r.voice.said}")
         assertEquals(2, r.port.sent.size)
     }
 
@@ -1020,7 +1025,10 @@ class ActionRunnerTest {
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         val q = r.voice.said[1]
-        assertEquals(Clip.Phrase("sone_wala_ac_lagaun"), q.first())
+        // S7-3: the plan has the 4 am off-time too, so the parent hears the plan's own read-back, not V02 alone.
+        assertEquals(Clip.Phrase("ac"), q.first(), "$q")
+        assertTrue(four in q, "the off-time is read back: $q")
+        assertFalse(Clip.Phrase("sone_wala_ac_lagaun") in q)
         assertEquals(Clip.Phrase("haan_ho_to_button"), q.last())
         assertEquals(listOf(comfortFrame), r.port.sent, "a yes runs the routine")
     }
@@ -1573,7 +1581,101 @@ class ActionRunnerTest {
         val full = Rig(this, LocalTime.of(21, 30), FakeListener(ListenResult.Silence), home = withTvAndFan)
         full.runner.submit(ActionRequest.Tap)
         full.done(1)
-        assertEquals(Clip.Phrase("sone_wala_ac_lagaun"), full.voice.said[1].first(), "nothing left out: the routine's question")
+        val all = full.voice.said[1]
+        assertFalse(Clip.Phrase("sone_wala_ac_lagaun") in all, "S7-3: the TV and fan steps are read back too: $all")
+        assertTrue(Clip.Phrase("tv_band") in all && Clip.Phrase("pankha") in all, "$all")
+    }
+
+    // ---- Batch 7: S7-1 an AC off ends on a result, S7-3 every step read back, S7-8 TV and fan both reported -------
+
+    @Test
+    fun anAcOffThatBeepsShowsItsResultAndReceipt() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Heard("ac band karo", ByteArray(0))))
+        r.yesAfterAsking(this)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(listOf(lg.discreteOff), r.port.sent)
+        assertTrue(DockUiState.Acknowledged(null, DeviceGlyph.AC_OFF) in r.states, "${r.states}")
+        assertEquals(DockPhase.RESULT, r.runner.phase.value)
+        assertEquals(true, r.runner.receipt.value?.shown, "the receipt shows with the result")
+        assertEquals(VoiceLines.offAcknowledged(), r.voice.said.last())
+    }
+
+    @Test
+    fun anAcOffOnlySentShowsSentAndSaysSo() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Heard("ac band karo", ByteArray(0))), templates = emptyMap())
+        r.yesAfterAsking(this)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertTrue(DockUiState.SentUnconfirmed(DeviceGlyph.AC_OFF, null) in r.states, "${r.states}")
+        assertEquals(DockPhase.RESULT, r.runner.phase.value)
+        assertEquals(VoiceLines.offSent(), r.voice.said.last())
+    }
+
+    @Test
+    fun aBeepedOffCancelsThePendingOffTime() = runTest {
+        for (beeps in listOf(true, false)) {
+            val r = Rig(
+                this, LocalTime.of(21, 30),
+                FakeListener(ListenResult.Heard("सो रहा हूँ", ByteArray(0)), ListenResult.Heard("ac band karo", ByteArray(0))),
+                templates = if (beeps) VirtualAc.TEMPLATES else emptyMap(),
+            )
+            r.yesAfterAsking(this)
+            r.runner.submit(ActionRequest.Tap)
+            r.done(1)
+            assertNotNull(r.offTimer.pending, "the bedtime plan set the 4 am off-time")
+            r.yesAfterAsking(this)
+            r.runner.submit(ActionRequest.Tap)
+            r.done(2)
+            if (beeps) {
+                assertNull(r.offTimer.pending, "the AC beeped off: nothing is left to switch off at 4 am")
+            } else {
+                assertNotNull(r.offTimer.pending, "only sent: the off-time stays as a backup")
+            }
+        }
+    }
+
+    @Test
+    fun theEveningOfferInAFullySetUpHomeReadsBackEveryStep() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30), FakeListener(ListenResult.Silence), home = withTvAndFan)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        val q = r.voice.said[1]
+        for (c in listOf(Clip.Phrase("tv_band"), Clip.Phrase("pankha"), Clip.Num(2), Clip.Phrase("ac"), Clip.Num(26), four, Clip.Phrase("band"))) {
+            assertTrue(c in q, "$c in $q")
+        }
+        assertTrue(Clip.Phrase("sleep_nahi") in q, "LG has no sleep field, and the read-back says so: $q")
+        assertEquals(Clip.Phrase("haan_ho_to_button"), q.last())
+        assertFalse(Clip.Phrase("sone_wala_ac_lagaun") in q)
+        assertTrue(r.port.sent.isEmpty(), "no yes, nothing sent")
+    }
+
+    @Test
+    fun aTvAndFanPlanWithoutAnAcAnnouncesBoth() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30), FakeListener(ListenResult.Silence), home = Home(ac = null, tv = LgTv, fan = AtombergFan), levels = listOf(-40.0, -75.0))
+        r.yesAfterAsking(this)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(listOf(LgTv.power(false), AtombergFan.speed(2)), r.port.sent)
+        val tvLine = r.voice.said.indexOf(VoiceLines.v10(soundOn = false))
+        val fanLine = r.voice.said.indexOf(VoiceLines.v09(2))
+        assertTrue(tvLine in 0 until fanLine, "the TV, then the fan: ${r.voice.said}")
+        val tv = r.states.indexOf(DockUiState.Acknowledged(null, DeviceGlyph.TV))
+        val fan = r.states.indexOf(DockUiState.SentUnconfirmed(DeviceGlyph.FAN, 2))
+        assertTrue(tv in 0 until fan, "${r.states}")
+        assertEquals(DockPhase.RESULT, r.runner.phase.value)
+    }
+
+    @Test
+    fun aPlanWhereOneStepWentOutNeverSaysV04() = runTest {
+        // A TV whose power is a toggle, with no sound reading: Pakka doesn't send (FR-TV-2). The fan's step goes out.
+        val r = Rig(this, LocalTime.of(21, 30), FakeListener(ListenResult.Silence), home = Home(ac = null, tv = TataPlayBox, fan = AtombergFan))
+        r.yesAfterAsking(this)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(listOf(AtombergFan.speed(2)), r.port.sent)
+        assertFalse(VoiceLines.v04() in r.voice.said, "the fan changed, so 'kuch nahi badla' would be false: ${r.voice.said}")
+        assertEquals(VoiceLines.v09(2), r.voice.said.last())
     }
 
     // ---- D12: the receipt line shows for 10 s after a result ----------------------------------------------------

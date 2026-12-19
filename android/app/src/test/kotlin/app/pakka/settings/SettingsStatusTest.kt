@@ -1,6 +1,7 @@
 package app.pakka.settings
 
 import app.pakka.camera.DisplayCheck
+import app.pakka.core.alerts.FaultType
 import java.time.LocalTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,6 +24,16 @@ class SettingsStatusTest {
         assertEquals("Waiting for Maa's Haan", SettingsStatus.alerts("Maa", 0))
         assertEquals("On for 1 kind", SettingsStatus.alerts("Maa", 1))
         assertEquals("On for 2 kinds", SettingsStatus.alerts("Nani", 2))
+    }
+
+    /** S7-12: a Haan for a kind Pakka doesn't send yet turns nothing on, so the row doesn't count it. */
+    @Test
+    fun alertsRowCountsOnlyTheKindsPakkaSends() {
+        val all = FaultType.entries.toSet()
+        assertEquals(2, SettingsStatus.sentKinds(all))
+        assertEquals("On for 2 kinds", SettingsStatus.alerts("Maa", SettingsStatus.sentKinds(all)))
+        assertEquals(0, SettingsStatus.sentKinds(setOf(FaultType.TV_NOT_RESPONDING, FaultType.DOCK_UNPLUGGED)))
+        assertEquals(1, SettingsStatus.sentKinds(setOf(FaultType.AC_NOT_RESPONDING)))
     }
 
     /** C2: the same three words as the Display check screen, including "Needs setting again". */

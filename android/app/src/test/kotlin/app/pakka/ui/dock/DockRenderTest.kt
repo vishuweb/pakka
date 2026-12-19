@@ -187,4 +187,19 @@ class DockRenderTest {
         assertEquals(listOf(RailItem(DeviceGlyph.AC_OFF)), v.rail)
         assertEquals(Centre.Empty, v.centre)
     }
+
+    /** S7-6: the receipt counts sends (0 included) rather than crossing a mark out; the bin only after a photo. */
+    @Test
+    fun theReceiptCountsSendsAndShowsTheBinOnlyAfterAPhoto() {
+        fun kinds(v: ReceiptView) = receiptItems(v).map { it.kind }
+        val none = ReceiptView(4, 0, 0, "label")
+        assertEquals(listOf(ReceiptItem.Kind.MIC, ReceiptItem.Kind.CAMERA, ReceiptItem.Kind.CLOUD), kinds(none))
+        assertEquals(listOf("4 s", "0", "0"), receiptItems(none).map { it.text })
+        val photo = ReceiptView(4, 3, 1, "label")
+        assertEquals(listOf(ReceiptItem.Kind.MIC, ReceiptItem.Kind.CAMERA, ReceiptItem.Kind.BIN, ReceiptItem.Kind.CLOUD), kinds(photo))
+        assertEquals("1", receiptItems(photo).last().text)
+        val dock = java.io.File("src/main/kotlin/app/pakka/ui/dock").walkTopDown().filter { it.extension == "kt" }.toList()
+        assertTrue(dock.isNotEmpty())
+        for (f in dock) assertFalse("crossed" in f.readText(), "${f.name}: no crossed-out mark on the dock")
+    }
 }

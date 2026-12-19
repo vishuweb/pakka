@@ -19,6 +19,23 @@ data class ReceiptView(val micSeconds: Long, val frames: Int, val networkSends: 
     }
 }
 
+/** One mark on the receipt line and the number after it, if any. */
+data class ReceiptItem(val kind: Kind, val text: String?) {
+    enum class Kind { MIC, CAMERA, BIN, CLOUD }
+}
+
+/**
+ * The receipt line's marks, in order: mic and its seconds, camera and its photo count, the bin only once a photo was
+ * taken (each is deleted after reading), and the cloud with the number of sends over the internet, 0 included. A
+ * count, not a struck-out mark: at this size one reads as a failure.
+ */
+fun receiptItems(r: ReceiptView): List<ReceiptItem> = buildList {
+    add(ReceiptItem(ReceiptItem.Kind.MIC, "${r.micSeconds} s"))
+    add(ReceiptItem(ReceiptItem.Kind.CAMERA, "${r.frames}"))
+    if (r.frames > 0) add(ReceiptItem(ReceiptItem.Kind.BIN, null))
+    add(ReceiptItem(ReceiptItem.Kind.CLOUD, "${r.networkSends}"))
+}
+
 private fun DrawScope.thin() = Stroke(width = size.minDimension * 0.1f, cap = StrokeCap.Round)
 
 internal fun DrawScope.micIcon(c: Color) {
@@ -43,15 +60,13 @@ internal fun DrawScope.binIcon(c: Color) {
     drawRect(c, Offset(w * 0.22f, h * 0.28f), Size(w * 0.56f, h * 0.68f), style = thin())
 }
 
-internal fun DrawScope.sendIcon(c: Color, crossed: Boolean) {
+/** An outline cloud (three bumps on a flat base): sends over the internet. Not an arrow, the dock's "sent" mark. */
+internal fun DrawScope.cloudIcon(c: Color) {
     val w = size.width
     val h = size.height
-    drawLine(c, Offset(w * 0.1f, h * 0.9f), Offset(w * 0.9f, h * 0.1f), strokeWidth = h * 0.1f, cap = StrokeCap.Round)
-    drawLine(c, Offset(w * 0.45f, h * 0.1f), Offset(w * 0.9f, h * 0.1f), strokeWidth = h * 0.1f, cap = StrokeCap.Round)
-    drawLine(c, Offset(w * 0.9f, h * 0.1f), Offset(w * 0.9f, h * 0.55f), strokeWidth = h * 0.1f, cap = StrokeCap.Round)
-    if (crossed) {
-        // Prohibition sign over the arrow: nothing left the phone.
-        drawCircle(c, size.minDimension * 0.46f, Offset(w / 2, h / 2), style = thin())
-        drawLine(c, Offset(w * 0.18f, h * 0.18f), Offset(w * 0.82f, h * 0.82f), strokeWidth = h * 0.1f, cap = StrokeCap.Round)
-    }
+    val line = thin()
+    drawArc(c, 90f, 180f, false, Offset(w * 0.05f, h * 0.45f), Size(w * 0.35f, h * 0.35f), style = line)
+    drawArc(c, 180f, 180f, false, Offset(w * 0.225f, h * 0.15f), Size(w * 0.55f, h * 0.6f), style = line)
+    drawArc(c, 270f, 180f, false, Offset(w * 0.6f, h * 0.45f), Size(w * 0.35f, h * 0.35f), style = line)
+    drawLine(c, Offset(w * 0.225f, h * 0.8f), Offset(w * 0.775f, h * 0.8f), strokeWidth = h * 0.1f, cap = StrokeCap.Round)
 }

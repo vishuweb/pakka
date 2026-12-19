@@ -233,13 +233,22 @@ fun bedside(s: DockUiState, night: Boolean, zone: ZoneId): BedsideView {
             Hero.Value(if (s.device == DeviceGlyph.AC_OFF) DeviceGlyph.AC else s.device, s.target, StateGlyph.IR_ARCS, off = s.device == DeviceGlyph.AC_OFF),
             null,
         )
-        is DockUiState.Acknowledged -> active(
-            Hero.Value(s.device, s.value.takeIf { s.device != DeviceGlyph.TV }, StateGlyph.SOUND_WAVE),
-            BedsideCopy.beeped(s.device),
-            Tone.RESULT,
-        )
+        // An off's results draw "band" under the AC, as its Sending did, so the hero doesn't move when the result comes.
+        is DockUiState.Acknowledged -> if (s.device == DeviceGlyph.AC_OFF) {
+            active(Hero.Value(DeviceGlyph.AC, null, StateGlyph.SOUND_WAVE, off = true), BedsideCopy.beeped(DeviceGlyph.AC), Tone.RESULT)
+        } else {
+            active(
+                Hero.Value(s.device, s.value.takeIf { s.device != DeviceGlyph.TV }, StateGlyph.SOUND_WAVE),
+                BedsideCopy.beeped(s.device),
+                Tone.RESULT,
+            )
+        }
         is DockUiState.Verified -> active(Hero.Value(DeviceGlyph.AC, s.value, StateGlyph.DISPLAY_TICK), BedsideCopy.PAKKA, Tone.SUCCESS)
-        is DockUiState.SentUnconfirmed -> active(Hero.Value(s.device, s.level, StateGlyph.OUTLINED_ARROW), BedsideCopy.SENT, Tone.RESULT)
+        is DockUiState.SentUnconfirmed -> if (s.device == DeviceGlyph.AC_OFF) {
+            active(Hero.Value(DeviceGlyph.AC, null, StateGlyph.OUTLINED_ARROW, off = true), BedsideCopy.SENT, Tone.RESULT)
+        } else {
+            active(Hero.Value(s.device, s.level, StateGlyph.OUTLINED_ARROW), BedsideCopy.SENT, Tone.RESULT)
+        }
         // D6: still the cross, the fault colour and no number; 'Phir se' asks again, the remote line says what else works.
         is DockUiState.Failed -> active(Hero.Value(s.device, null, StateGlyph.CROSS), BedsideCopy.noAnswer(s.device), Tone.FAULT)
             .copy(retry = true, hint = BedsideCopy.REMOTE)
@@ -369,7 +378,8 @@ object BedsideSizes {
     const val GAP_MM = 4f
     const val DISC_MM = 26f
     const val DISC_ACTIVE_MM = 34f
-    const val GLYPH_MM = 13f
+    /** The result mark (S7-7): 18 mm where the box allows, capped at 22% of the box, so a short box keeps about 13. */
+    const val GLYPH_MM = 18f
     const val VALUE_MAX_MM = 36f
 
     const val CHIP_TEXT_MM = 4.6f
@@ -417,8 +427,6 @@ object BedsideSizes {
     const val RECEIPT_TEXT_MM = 4.2f
     const val RECEIPT_ROW_MM = 2f + RECEIPT_TEXT_MM * LINE
 
-    /** The demo pill's "Simulated result" line, under the pill when upright. */
-    const val DEMO_LINE_MM = 3.6f
 
     /** The demo pill's words, the gap between them and its padding at each side (the border is drawn inside). */
     const val DEMO_PILL_TEXT_MM = 4f
@@ -433,6 +441,21 @@ object BedsideSizes {
 
     /** The line kept for a result's words, at the size of "Pakka" (P1-05). */
     fun resultLineMm() = CAPTION_GAP_MM + captionHeightMm(PAKKA_MM)
+
+    /** S7-7: the words of a beep or a send, larger than other lines but never as large as "Pakka". */
+    const val RESULT_WORDS_MAX_MM = 7.5f
+
+    /**
+     * A beep's or a send's words ("AC ne beep kiya", "Bheja hai") on one line across [wMm]: the size that fills the
+     * value's share of the width, at most [RESULT_WORDS_MAX_MM], never below [CAPTION_MM] (a longer line wraps).
+     */
+    fun resultWordsMm(text: String, wMm: Float): Float {
+        val em = widthEm(text, semibold = true)
+        return if (em == 0f) RESULT_WORDS_MAX_MM else (wMm * VALUE_WIDTH_SHARE / em).coerceIn(CAPTION_MM, RESULT_WORDS_MAX_MM)
+    }
+
+    /** S7-4: upright in the demo, the "Simulated result" line under the result's words, kept from Sending on. */
+    fun demoResultLineMm() = 1.5f + CAPTION_MM * LINE
 
     /** Upright, the "Haan" pill and its hint, which wraps to two lines (P1-05). */
     fun yesBlockMm() = GAP_MM + YES_PILL_MM + CAPTION_GAP_MM + 2 * captionHeightMm()

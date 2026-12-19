@@ -505,9 +505,10 @@ class ActionRunner(
         }
         t.valid = true
         val ctx = context()
-        // The offer's question (V02, V02d) names only the AC. It stays when nothing was left out, or when only AC steps
-        // are left; otherwise the read-back is the plan's own, so it names everything that will really be sent.
-        val asAsked = plan.steps.size == asked?.steps?.size || plan.steps.all(::forAc)
+        // The offer's question (V02, V02d) names only the AC's setting, so it stays only when the plan is AC settings
+        // alone. Any other step (TV, fan, an off-time) makes the read-back the plan's own: the parent hears every step
+        // that will be sent before saying yes.
+        val asAsked = plan.steps.all { it is Step.AcSet }
         val readBack = question?.takeIf { asAsked } ?: ReadBack.forPlan(plan, ctx)
         t.readback = readBack.joinToString(" ") { clipName(it) }
 
@@ -603,10 +604,17 @@ class ActionRunner(
 
     /** A TV or fan step's result: said only when the plan has no AC step (the AC's line ends a mixed plan). */
     private sealed interface Other {
-        data class Tv(val step: Step, val outcome: TvOutcome) : Other
+        /** Whether this step's frame went out. */
+        val wentOut: Boolean
+
+        data class Tv(val step: Step, val outcome: TvOutcome) : Other {
+            override val wentOut get() = outcome is TvOutcome.Sent
+        }
 
         /** [level]: the speed sent, null for off. */
-        data class Fan(val level: Int?, val sent: Boolean) : Other
+        data class Fan(val level: Int?, val sent: Boolean) : Other {
+            override val wentOut get() = sent
+        }
     }
 
     /** The steps in the plan's order (TV, fan, then the AC), each sent as it comes. */
@@ -614,14 +622,22 @@ class ActionRunner(
         val h = home()
         var ac: Pair<Step.AcSet, OutcomeLevel?>? = null
         var offAt: Long? = null
-        var other: Other? = null
+        val others = mutableListOf<Other>()
         val acquire = { rate.tryAcquire(clock()).also { if (!it) t.rateLimited = true } }
         val tv = TvController(acquire, transmit = { sendFrame(it, t) }, level = soundLevel)
         val fan = FanController(acquire, transmit = { sendFrame(it, t) })
         for (s in plan.steps) when (s) {
             is Step.AcSet -> h.ac?.let { enc ->
                 show(DockPhase.SENDING, DockUiState.Sending(if (s.target.power) DeviceGlyph.AC else DeviceGlyph.AC_OFF, s.target.tempC.takeIf { s.target.power }))
-                ac = s to send(enc, s, enc.encode(s.target), t)
+                val level = send(enc, s, enc.encode(s.target), t)
+                ac = s to level
+                // The AC beeped off: a pending off-time would only send a second off later, to an AC the parent may
+                // have switched on again by then. Only sent: the off-time stays as a backup, and the idle chip shows it.
+                val heardOff = level == OutcomeLevel.ACKNOWLEDGED || level == OutcomeLevel.VERIFIED
+                if (!s.target.power && heardOff && plan.steps.none { it is Step.AcOffAt }) {
+                    offTimer.cancel()
+                    scheduledOffMs = null
+                }
             }
             is Step.AcOffAt -> {
                 offTimer.schedule(s.atEpochMs)
@@ -632,20 +648,19 @@ class ActionRunner(
                 show(DockPhase.SENDING, DockUiState.Sending(DeviceGlyph.TV, null))
                 val o = tvStep(s, h, tv)
                 (o as? TvOutcome.Sent)?.let { t.verify = it.level }
-                other = Other.Tv(s, o)
+                others += Other.Tv(s, o)
             }
-            is Step.FanSpeed -> other = fanStep(s.level) { f -> fan.speed(f, s.level) }
-            is Step.FanPower -> other = fanStep(if (s.on) fanLevel else null) { f -> fan.power(f, s.on, fanLevel) }
+            is Step.FanSpeed -> others += fanStep(s.level) { f -> fan.speed(f, s.level) }
+            is Step.FanPower -> others += fanStep(if (s.on) fanLevel else null) { f -> fan.power(f, s.on, fanLevel) }
         }
         val hour = offAt?.let { hourOf(it) }
         val result = ac
-        val done = other
         when {
             result == null && hour != null -> {
                 voice.say(VoiceLines.offAt(hour))
                 toIdle()
             }
-            result == null && done != null -> announceOther(done)
+            result == null && others.isNotEmpty() -> announceOthers(others)
             result == null -> toIdle()
             else -> announce(result.first.target, result.second, hour, t, Plan(listOf(result.first), plan.source))
         }
@@ -674,31 +689,46 @@ class ActionRunner(
         return Other.Fan(level, sent)
     }
 
-    /** A TV-only or fan-only plan's result (V09, V10 and the A14 lines). Nothing sent: V04, as for the AC. */
-    private suspend fun announceOther(o: Other) {
+    /**
+     * A plan with no AC step: each TV and fan step's result in the plan's order, so none is lost. A step that went out
+     * shows its result (the last one holds); V04 ("kuch nahi badla") plays only when no step went out at all.
+     */
+    private suspend fun announceOthers(list: List<Other>) {
+        val anyOut = list.any { it.wentOut }
+        var shown = false
+        for (o in list) if (announceOther(o, anyOut)) shown = true
+        if (!shown) toIdle()
+    }
+
+    /**
+     * One TV or fan step's result (V09, V10 and the A14 lines). Returns whether it showed a result. A step that didn't
+     * go out says V04 only when [anyOut] is false: after another step went out, "nothing changed" would be false.
+     */
+    private suspend fun announceOther(o: Other, anyOut: Boolean): Boolean {
+        val nothing = if (anyOut) emptyList() else VoiceLines.v04()
         when (o) {
             is Other.Fan -> {
                 if (!o.sent) {
-                    voice.say(VoiceLines.v04())
-                    return toIdle()
+                    voice.say(nothing)
+                    return false
                 }
                 showResult(DockUiState.SentUnconfirmed(DeviceGlyph.FAN, o.level))
                 voice.say(o.level?.let { VoiceLines.v09(it) } ?: VoiceLines.fanOff())
             }
             is Other.Tv -> when (val r = o.outcome) {
                 TvOutcome.NotSent -> {
-                    voice.say(VoiceLines.v04())
-                    toIdle()
+                    voice.say(nothing)
+                    return false
                 }
                 is TvOutcome.NotNeeded -> {
                     voice.say(
                         when (r.soundOn) {
                             true -> VoiceLines.v10(soundOn = true)
                             false -> VoiceLines.tvNoSound()
-                            null -> VoiceLines.v04()
+                            null -> nothing
                         },
                     )
-                    toIdle()
+                    return false
                 }
                 is TvOutcome.Sent -> {
                     val step = o.step
@@ -722,6 +752,7 @@ class ActionRunner(
                 }
             }
         }
+        return true
     }
 
     /**
@@ -783,9 +814,16 @@ class ActionRunner(
             return
         }
         if (!target.power) {
-            if (level == OutcomeLevel.ACKNOWLEDGED) voice.say(VoiceLines.offAcknowledged())
-            if (chup()) voice.say(VoiceLines.chupTail())
-            toIdle()
+            // An off ends on its result and receipt like every other command; the result's hold returns to idle.
+            // An off is never VERIFIED (a lit display after an off is a failure), so a heard beep is the best it gets.
+            val tail = if (chup()) VoiceLines.chupTail() else emptyList()
+            if (level == OutcomeLevel.ACKNOWLEDGED || level == OutcomeLevel.VERIFIED) {
+                showResult(DockUiState.Acknowledged(null, DeviceGlyph.AC_OFF))
+                voice.say(VoiceLines.offAcknowledged() + tail)
+            } else {
+                showResult(DockUiState.SentUnconfirmed(DeviceGlyph.AC_OFF, null))
+                voice.say(VoiceLines.offSent() + tail)
+            }
             return
         }
         when (level) {

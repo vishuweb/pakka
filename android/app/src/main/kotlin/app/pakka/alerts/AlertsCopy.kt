@@ -11,4 +11,11 @@ object AlertsCopy {
     const val SAVED = "Saved."
     const val OFF = "Alerts are off. Nothing is sent."
     const val OFF_NOT_DELETED = "Alerts are off on this phone and nothing is sent. The alert server couldn't be reached to delete this home."
+
+    /**
+     * What an alert carries, on the child's Alerts screen. By day an alert goes out when the fault happens, so its
+     * arrival time shows roughly when the parent pressed: the line says so rather than promise that no time is revealed.
+     */
+    const val PRIVACY = "An alert says only what went wrong. It never carries voice, video or a photo. By day it goes out " +
+        "when the fault happens, so the time it arrives shows roughly when that was."
 }

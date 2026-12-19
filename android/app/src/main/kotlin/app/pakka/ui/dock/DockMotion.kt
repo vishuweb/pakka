@@ -90,9 +90,8 @@ fun leavesAtOnce(prev: BedsideView, demo: Boolean) = demo && showsResult(prev)
 fun goneAtOnce(leaving: BedsideView, target: BedsideView, demo: Boolean) = target.clock == ClockSize.NONE || leavesAtOnce(leaving, demo)
 
 /**
- * P1-05 with P1-08: from Sending on the receipt's row (and upright in the demo, the line for "Simulated result") is
- * kept, but only once the plan's rows have faded out. The two never take room together, so the value's box changes
- * once, after the fade, and never shrinks on the way.
+ * P1-05 with P1-08: from Sending on the receipt's row is kept, but only once the plan's rows have faded out. The two
+ * never take room together, so the value's box changes once, after the fade, and never shrinks on the way.
  */
 fun keepsReceiptRow(v: BedsideView, planRowsShown: Boolean) = v.reserve.receipt && !planRowsShown
 

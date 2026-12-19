@@ -263,26 +263,41 @@ fun PakkaTextButton(label: String, modifier: Modifier = Modifier, enabled: Boole
     TextButton(onClick, ButtonDefaults.shapes(), modifier, enabled = enabled) { Text(label, style = MaterialTheme.typography.labelLarge) }
 
 /**
- * One choice among several: a filter chip with a check mark when chosen. A filter chip reads as a checkbox, so
- * the semantics are replaced: TalkBack hears a radio button, as before the redesign. A label longer than the row
- * wraps inside its chip rather than being cut.
+ * One choice among several: a filter chip, filled when chosen, with a visible edge when not. No tick, because a tick
+ * means a display reading. A filter chip reads as a checkbox, so the semantics are replaced: TalkBack hears a radio
+ * button, as before the redesign. A label longer than the row wraps inside its chip rather than being cut.
  */
 @Composable
-fun PakkaChip(label: String, on: Boolean, enabled: Boolean = true, style: TextStyle = MaterialTheme.typography.labelLarge, onClick: () -> Unit) =
+fun PakkaChip(
+    label: String,
+    on: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    style: TextStyle = MaterialTheme.typography.labelLarge,
+    description: String = label,
+    onClick: () -> Unit,
+) =
+    // The box passes its minimum size on, so a chip given a weight or a 56 dp height fills it.
     Box(
-        Modifier.clearAndSetSemantics {
+        modifier.clearAndSetSemantics {
             role = Role.RadioButton
             selected = on
-            contentDescription = label
+            contentDescription = description
             if (enabled) onClick { onClick(); true } else disabled()
         },
+        propagateMinConstraints = true,
     ) {
         FilterChip(
             selected = on, onClick = onClick, enabled = enabled, modifier = Modifier.heightIn(min = 40.dp),
             label = { Text(label, style = style) },
-            leadingIcon = if (on) {
-                { Icon(PakkaIcons.Check, contentDescription = null, Modifier.size(FilterChipDefaults.IconSize)) }
-            } else null,
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+            border = FilterChipDefaults.filterChipBorder(
+                enabled = enabled, selected = on,
+                borderColor = MaterialTheme.colorScheme.outline, selectedBorderColor = MaterialTheme.colorScheme.primary,
+            ),
         )
     }
 

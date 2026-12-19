@@ -24,6 +24,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import app.pakka.core.alerts.FaultType
 import app.pakka.trace.TraceSummary
 import app.pakka.ui.theme.PakkaButton
 import app.pakka.ui.theme.PakkaCard
@@ -49,6 +50,7 @@ data class DebugInfo(
     val acFamily: String? = null,   // "LG (paired, 1 copy)", "GREE (forced)"; null: none
     val ir: String? = null,         // "longest frame 500 ms (inferred) · lag 3.2 ms"; null in demo mode
     val alerts: String = "off (talking remote only)",
+    val acAlert: String = "Alerts: not set up",   // beside Unplug: whether a failed AC command can alert the child
     val display: String = "not set up (no camera use)",
     val testSet: String? = null,   // null: not the eval build
     val eval: String? = null,      // the eval runners' state; null: not the eval build
@@ -130,6 +132,7 @@ fun DebugOverlay(
                         Line {
                             Text(if (info.acUnplugged) "Virtual AC: unplugged (commands fail)" else "Virtual AC: plugged in", t.bodyMedium)
                             Tonal(if (info.acUnplugged) "Plug in" else "Unplug") { onUnplug(!info.acUnplugged) }
+                            Text(info.acAlert, t.bodySmall, color = c.inkSoft)
                         }
                         Text(UNPLUG_NOTE, t.bodySmall, color = c.inkSoft)
                     }
@@ -251,9 +254,18 @@ private fun Line(content: @Composable FlowRowScope.() -> Unit) = FlowRow(
     content = content,
 )
 
-private const val UNPLUG_NOTE =
-    "Unplugged, the virtual AC ignores every command, so the dock reports a failure. If alerts are on, the linked " +
-        "Telegram chat gets a real alert; from 10 pm to 6 am it waits until 6 am."
+/** What unplugging the virtual AC really leads to (S7-12): an alert only after a failed command, and only with a Haan. */
+internal const val UNPLUG_NOTE =
+    "Unplugged, the virtual AC ignores every command, so the next AC command fails ('AC ne jawab nahi diya'). Only " +
+        "then can Telegram get an alert: 'AC jawab nahi de raha', and only if the parent tapped Haan for it. From 10 pm " +
+        "to 6 am it waits until 6 am. This is not the charger alert, which Pakka doesn't send yet."
+
+/** Beside Unplug: whether a failed AC command can alert the child right now. */
+internal fun acAlertLine(registered: Boolean, allowed: Set<FaultType>): String = when {
+    !registered -> "Alerts: not set up"
+    FaultType.AC_NOT_RESPONDING in allowed -> "AC alert: on"
+    else -> "AC alert: off (the parent hasn't said Haan)"
+}
 
 private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
 

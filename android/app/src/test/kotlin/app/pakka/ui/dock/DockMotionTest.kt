@@ -259,7 +259,7 @@ class DockMotionTest {
 
     @Test
     fun aResultGlyphShowsExactlyWhenTheDemoSaysSimulatedResult() {
-        for ((name, s, night) in GalleryStates.all) {
+        for ((name, s, night) in GalleryStates.all + GalleryStates.demo) {
             for (n in listOf(night, !night)) {
                 assertEquals(DemoMode.resultLabel(s) != null, showsResult(b(s, n)), "$name, night $n")
             }

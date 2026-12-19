@@ -1,5 +1,11 @@
 package app.pakka.ui.setup
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -14,9 +20,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import app.pakka.alerts.AlertsCopy
 import app.pakka.alerts.HomeLabel
 import app.pakka.alerts.Registration
 import app.pakka.alerts.RelayAccount
@@ -29,6 +37,7 @@ import app.pakka.ui.theme.PakkaChipRow
 import app.pakka.ui.theme.PakkaConfirmDialog
 import app.pakka.ui.theme.PakkaScreen
 import app.pakka.ui.theme.PakkaText
+import app.pakka.ui.theme.PakkaTextButton
 import app.pakka.ui.theme.PakkaTheme
 import app.pakka.ui.theme.SetupColors
 import kotlinx.coroutines.launch
@@ -66,8 +75,55 @@ object ConsentCopy {
      */
     fun noneOn(who: String) = "No alert is on yet. Nothing is sent until $who taps Haan on one below."
 
-    /** A result note in plain ink rather than red: a save, a registration, or alerts turned off. Never green. */
-    fun ok(note: String) = note.startsWith("Saved") || note.startsWith("Registered") || note.startsWith("Alerts are off")
+    /**
+     * A result note in plain ink rather than red: exactly a save, a registration, or alerts turned off. Never green.
+     * Anything else is the fault colour, including "Alerts are off on this phone …" when the server's delete failed.
+     */
+    fun isOkNote(note: String) = note in setOf(AlertsCopy.SAVED, RelaySetup.REGISTERED, AlertsCopy.OFF)
+
+    /** In the tapped card while its change is sent. */
+    const val SAVING = "Saving…"
+
+    /** Beside the QR, when it opens the Telegram chat: what to do, and the one-time, 24 h rule with its way out. */
+    const val QR_SCAN = "Scan this with your phone's camera. It opens Pakka's chat in Telegram: tap Start there. " +
+        "This QR works once, within 24 hours of registering."
+    const val QR_AGAIN = "If it no longer works: tap Turn alerts off below, register again, and the parent taps Haan again."
+
+    /** Beside the QR, when there is no Telegram chat to open and it opens the status page. */
+    const val QR_PAGE = "Scan this with your phone's camera. It opens the status page with the open faults."
+
+    const val COPY_LINK = "Copy the status-page link"
+    const val COPIED = "Copied."
+
+    /** The status page, named but never drawn: anyone near the phone could photograph the link. */
+    fun statusPage(who: String) = "Status page for the child: the open faults about $who"
+
+    /** The first step's heading, before and after registering, so the steps always run 1, 2. */
+    fun stepOne(account: RelayAccount?) = account?.let { "1. Registered as ${labelName(it.label)}" } ?: "1. Register this home"
+
+    /** The QR's lines; never the link code, which the QR carries. */
+    fun qrCaption(v: AlertsView): List<String> {
+        val r = v.account?.registration ?: return emptyList()
+        return if (v.botName != null && r.linkCode.isNotEmpty()) listOf(QR_SCAN, QR_AGAIN) else listOf(QR_PAGE)
+    }
+
+    /** The line inside one alert's card: "Saving…" while its change is sent, then the result, in that card only. */
+    fun cardLine(type: FaultType, pending: FaultType?, note: Pair<FaultType, String>?): String? = when {
+        pending == type -> SAVING
+        note?.first == type -> note.second
+        else -> null
+    }
+}
+
+/**
+ * Copies [text] marked sensitive, so Android shows no preview of it (EXTRA_IS_SENSITIVE from API 33; the same key is
+ * honoured from API 30 on some phones).
+ */
+private fun copySensitive(context: Context, label: String, text: String) {
+    val clip = ClipData.newPlainText(label, text)
+    val key = if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE"
+    clip.description.extras = PersistableBundle().apply { putBoolean(key, true) }
+    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
 }
 
 /** The child's link: the Telegram bot with the link code if the bot's name is set, else the status page. */
@@ -98,6 +154,11 @@ fun ConsentScreen(
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     var confirmOff by remember { mutableStateOf(false) }
+    // S7-9: the alert whose Haan or Nahi is being sent, and the last result, shown in that alert's own card.
+    var pending by remember { mutableStateOf<FaultType?>(null) }
+    var cardNote by remember { mutableStateOf<Pair<FaultType, String>?>(null) }
+    var copied by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val feel = rememberSetupHaptics()
     fun act(block: suspend () -> String?) {
@@ -126,15 +187,14 @@ fun ConsentScreen(
         val t = MaterialTheme.typography
         Text(ConsentCopy.OFFLINE, t.bodyMedium, c.inkSoft)
         Text(ConsentCopy.EMERGENCY, t.titleSmall, c.fault)
+        Text(ConsentCopy.stepOne(account), t.titleMedium)
         if (account == null) {
-            Text("1. Register this home", t.titleMedium)
             Text("Who is this Pakka for? Only this word is stored, never a name.", t.bodyMedium)
             PakkaChipRow(HomeLabel.entries.map(::labelName), HomeLabel.entries.indexOf(label)) { label = HomeLabel.entries[it] }
             // P1-14: only while the registration is really on its way.
             if (busy) PakkaBusy("Registering this home on the alert server")
         } else {
             val who = labelName(account.label)
-            Text("Registered as $who", t.titleMedium)
             childLink(view)?.let { link ->
                 // Upright there is no room beside the QR, so its text wraps under it at full width; on its side they share a row.
                 FlowRow(
@@ -143,22 +203,42 @@ fun ConsentScreen(
                 ) {
                     QrCode(link, sizeMm = 28f, description = "QR code for your phone: alerts about $who")
                     Column(Modifier.widthIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("The child scans this with their own phone.", t.bodyMedium)
-                        if (view.botName != null && account.registration.linkCode.isNotEmpty()) {
-                            Text("It opens the bot; Start links the chat (code ${account.registration.linkCode}, once, within 24 h).", t.bodySmall, c.inkSoft)
+                        ConsentCopy.qrCaption(view).forEachIndexed { i, line ->
+                            if (i == 0) Text(line, t.bodyMedium) else Text(line, t.bodySmall, c.inkSoft)
                         }
-                        if (account.registration.childUrl.isNotEmpty()) Text("Open faults: ${account.registration.childUrl}", t.bodySmall, c.inkSoft)
                     }
                 }
             }
+            // The status page is named and can be copied, but its link is never drawn.
+            val page = account.registration.childUrl
+            if (page.isNotEmpty()) {
+                Text(ConsentCopy.statusPage(who), t.bodyMedium)
+                PakkaTextButton(ConsentCopy.COPY_LINK) {
+                    copySensitive(context, "Pakka status page", page)
+                    copied = true
+                }
+                if (copied) Text(ConsentCopy.COPIED, t.bodySmall, c.inkSoft)
+            }
             Text("2. The parent approves each alert", t.titleMedium)
             if (view.allowed.isEmpty()) Text(ConsentCopy.noneOn(whoSaysHaan(account.label)), t.titleSmall)
-            AlertTypes(account.label, view.allowed, enabled = !busy) { type, on ->
-                act { onAllowed(if (on) view.allowed + type else view.allowed - type)?.also { if (!ConsentCopy.ok(it)) feel(Feel.FAIL) } }
+            // Every chip stays off while a change is sent: two at once would each send a list built from the same old one.
+            AlertTypes(account.label, view.allowed, enabled = !busy, pending = pending, note = cardNote) { type, on ->
+                busy = true
+                pending = type
+                cardNote = null
+                note = null
+                val asked = if (on) view.allowed + type else view.allowed - type
+                scope.launch {
+                    val r = onAllowed(asked)
+                    if (r != null && !ConsentCopy.isOkNote(r)) feel(Feel.FAIL)
+                    cardNote = r?.let { type to it }
+                    pending = null
+                    busy = false
+                }
             }
             if (view.waiting > 0) Text("${view.waiting} alert(s) waiting on this phone to be sent.", t.bodyMedium, c.inkSoft)
         }
-        note?.let { Text(it, t.bodyMedium, if (ConsentCopy.ok(it)) c.ink else c.fault) }
+        note?.let { Text(it, t.bodyMedium, if (ConsentCopy.isOkNote(it)) c.ink else c.fault) }
     }
     // Nothing happens until "Turn off": "Keep alerts on" or a tap outside leaves the account and the Haan choices as they are.
     if (confirmOff && account != null) {

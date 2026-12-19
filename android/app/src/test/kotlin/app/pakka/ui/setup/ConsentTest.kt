@@ -1,8 +1,10 @@
 package app.pakka.ui.setup
 
+import app.pakka.alerts.AlertsCopy
 import app.pakka.alerts.HomeLabel
 import app.pakka.alerts.Registration
 import app.pakka.alerts.RelayAccount
+import app.pakka.alerts.RelaySetup
 import app.pakka.core.alerts.FaultType
 import app.pakka.ui.MAIN
 import app.pakka.ui.codeOnly
@@ -15,6 +17,20 @@ import kotlin.test.assertTrue
 
 class ConsentTest {
     private val account = RelayAccount(HomeLabel.NANI, Registration("h1", "tok", "K7PX2M9Q", "https://relay.example/c/ct1"))
+
+    /** S7-2: by day an alert's arrival time shows roughly when the fault was, so nothing may promise otherwise. */
+    @Test
+    fun thePrivacyLineMakesNoPromiseAboutWhenAnyoneIsAwake() {
+        val ui = File(MAIN, "ui").walkTopDown().filter { it.extension == "kt" }.toList()
+        assertTrue(ui.size > 10, "the ui sources are found")
+        for (f in ui) {
+            val src = f.readText()
+            assertFalse("awake" in src, "${f.name} mentions when anyone is awake")
+            assertFalse("is ever sent" in src, f.name)
+        }
+        assertTrue("By day" in AlertsCopy.PRIVACY && "roughly" in AlertsCopy.PRIVACY, AlertsCopy.PRIVACY)
+        assertTrue("AlertsCopy.PRIVACY" in File(MAIN, "ui/setup/AlertTypesScreen.kt").readText(), "the Alerts screen shows it")
+    }
 
     @Test
     fun theChildsQrOpensTheBotWithTheLinkCodeElseTheStatusPage() {
@@ -108,6 +124,60 @@ class ConsentTest {
     /** The headlines are Telegram's (layout A); the screen says so, since the child's page words them differently. */
     @Test
     fun theAlertTextSaysItIsWhatTelegramShows() {
-        assertEquals("What the child's Telegram shows about Maa, and when", alertsHeading(HomeLabel.MAA))
+        assertEquals("What the child's Telegram shows about Maa", alertsHeading(HomeLabel.MAA))
+    }
+
+    // ---- Batch 7: S7-9 the tapped card shows its result, S7-10 the QR and status page, S7-11 Haan and Nahi ---------
+
+    @Test
+    fun onlyTheExactOkNotesAreShownAsSuccess() {
+        for (n in listOf(AlertsCopy.SAVED, RelaySetup.REGISTERED, AlertsCopy.OFF)) assertTrue(ConsentCopy.isOkNote(n), n)
+        for (n in listOf(AlertsCopy.OFF_NOT_DELETED, AlertsCopy.NOT_TAKEN, AlertsCopy.REGISTER_FIRST, RelaySetup.NOT_REGISTERED)) {
+            assertFalse(ConsentCopy.isOkNote(n), n)
+        }
+    }
+
+    @Test
+    fun aCardNoteBelongsToItsCard() {
+        val ac = FaultType.AC_NOT_RESPONDING
+        val power = FaultType.POWER_RESTORE_FAILED
+        assertEquals(ConsentCopy.SAVING, ConsentCopy.cardLine(ac, pending = ac, note = null))
+        assertNull(ConsentCopy.cardLine(power, pending = ac, note = null))
+        assertEquals(AlertsCopy.SAVED, ConsentCopy.cardLine(ac, pending = null, note = ac to AlertsCopy.SAVED))
+        assertNull(ConsentCopy.cardLine(power, pending = null, note = ac to AlertsCopy.SAVED))
+    }
+
+    @Test
+    fun theQrCaptionNamesTelegramAndTheOneTimeRuleButNoCode() {
+        val v = AlertsView("https://relay.example", "ExampleHomeBot", account, emptySet(), waiting = 0)
+        val lines = ConsentCopy.qrCaption(v).joinToString(" ")
+        for (w in listOf("Telegram", "once", "24 hours", "Turn alerts off")) assertTrue(w in lines, "$w in $lines")
+        assertFalse(account.registration.linkCode in lines, "the code is in the QR, never on screen")
+        assertFalse("bot" in lines.lowercase(), lines)
+        assertEquals(listOf(ConsentCopy.QR_PAGE), ConsentCopy.qrCaption(v.copy(botName = null)))
+        assertTrue(ConsentCopy.qrCaption(v.copy(account = null)).isEmpty())
+    }
+
+    @Test
+    fun theStatusPageLinkIsNeverDrawnOnlyCopiedAsSensitive() {
+        val src = File(MAIN, "ui/setup/ConsentScreen.kt").readText()
+        assertFalse(Regex("""Text\([^\n]*childUrl""").containsMatchIn(src), "no Text( draws the status page's link")
+        assertFalse(Regex("""Text\([^\n]*linkCode""").containsMatchIn(src), "no Text( draws the link code")
+        assertTrue("IS_SENSITIVE" in src)
+        assertEquals("Status page for the child: the open faults about Nani", ConsentCopy.statusPage("Nani"))
+    }
+
+    @Test
+    fun theStepsRun1And2BeforeAndAfterRegistering() {
+        assertEquals("1. Register this home", ConsentCopy.stepOne(null))
+        assertEquals("1. Registered as Nani", ConsentCopy.stepOne(account))
+    }
+
+    @Test
+    fun haanAndNahiAre56DpUnderTheTextAndNamedWithTheirAlert() {
+        val src = codeOnly(File(MAIN, "ui/setup/AlertTypesScreen.kt").readText())
+        assertTrue("56.dp" in src && "selectableGroup()" in src, "two 56 dp choices in one group")
+        assertEquals(2, Regex("""Choice\("(Haan|Nahi)", [^\n]*choiceDescription\(""").findAll(src).count(), "both choices pass a description")
+        assertEquals("Haan: Maa ka AC jawab nahi de raha", choiceDescription("Haan", FaultType.AC_NOT_RESPONDING, HomeLabel.MAA))
     }
 }

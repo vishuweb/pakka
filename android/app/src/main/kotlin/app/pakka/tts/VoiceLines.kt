@@ -102,6 +102,9 @@ object VoiceLines {
     /** The AC beeped after off: "AC ne beep kiya. AC band." */
     fun offAcknowledged(): List<Clip> = listOf(p("ac_ne_beep_kiya"), p("ac_band"))
 
+    /** "AC band bheja hai.": an off that went out with nothing to confirm it (no learned beep, or chup). */
+    fun offSent(): List<Clip> = listOf(p("ac_band"), p("bheja_hai"))  // Draft: Hindi review
+
     /** Off failed: "AC ne jawab nahi diya. Remote paas ho to usse kar lijiye." with V12/V13's alert bracket. */
     fun offFailed(alert: Alert, night: Boolean): List<Clip> =
         listOf(p("ac_ne_jawab_nahi"), p("remote_paas_ho_to")) +

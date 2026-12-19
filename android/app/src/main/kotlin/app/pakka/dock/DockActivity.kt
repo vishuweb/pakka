@@ -73,6 +73,7 @@ import app.pakka.setup.SetupStep
 import app.pakka.setup.TryOutcome
 import app.pakka.ui.debug.DebugInfo
 import app.pakka.ui.debug.DebugOverlay
+import app.pakka.ui.debug.acAlertLine
 import app.pakka.ui.dock.DockScreen
 import app.pakka.ui.dock.StatesGallery
 import app.pakka.ui.settings.SettingsScreen
@@ -514,10 +515,14 @@ class DockActivity : ComponentActivity() {
                 " · lag " + (container.irReturnLagNs?.let { String.format(Locale.ROOT, "%.1f ms", it / 1e6) } ?: "not measured")
         },
         alerts = container.alertSettings.account()?.let { a ->
-            val n = container.alertSettings.allowed.size
+            val allowed = container.alertSettings.allowed
+            val n = SettingsStatus.sentKinds(allowed)
+            val unsent = allowed.size - n
             val waiting = container.alertQueue.snapshot().size
-            "${a.label.name} · $n type${if (n == 1) "" else "s"} approved" + (if (waiting > 0) " · $waiting waiting" else "")
+            "${a.label.name} · $n type${if (n == 1) "" else "s"} approved" + (if (unsent > 0) " (+$unsent not sent yet)" else "") +
+                (if (waiting > 0) " · $waiting waiting" else "")
         } ?: "off (talking remote only)",
+        acAlert = acAlertLine(container.alertSettings.account() != null, container.alertSettings.allowed),
         display = if (demo()) "not used in demo mode (the virtual AC has no display)" else container.displayReader.status() +
             (displayCamera.lastError?.let { " · camera: $it" } ?: "") +
             (displayCamera.frameSize?.let { " · ${it.width}×${it.height}" } ?: ""),
@@ -541,7 +546,7 @@ class DockActivity : ComponentActivity() {
         val account = container.alertSettings.account()
         return SettingsView(
             ac = SettingsStatus.ac(paired?.id, forced = paired?.forced == true, demo = demo()),
-            alerts = SettingsStatus.alerts(account?.label?.let(::whoSaysHaan), container.alertSettings.allowed.size),
+            alerts = SettingsStatus.alerts(account?.label?.let(::whoSaysHaan), SettingsStatus.sentKinds(container.alertSettings.allowed)),
             display = SettingsStatus.display(container.displayReader.displayCheck(), demo = demo()),
             powerCut = SettingsStatus.powerCut(container.powerDrill.passed()),
             night = SettingsStatus.night(container.night.start, container.night.end),
