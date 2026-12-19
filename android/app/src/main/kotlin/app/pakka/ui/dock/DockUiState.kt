@@ -16,8 +16,11 @@ sealed interface DockUiState {
     /** As [IdleDay], in the night palette. */
     data class IdleNight(val setpoint: Int?, val acOff: Boolean, val offAtMs: Long? = null) : DockUiState
 
-    /** [segments] left of the 4-segment listen window; 0 once the mic has closed and the request is worked out. */
-    data class Listening(val segments: Int) : DockUiState
+    /**
+     * [segments] left of the 4-segment listen window; 0 once the mic has closed and the request is worked out.
+     * [words]: what the recogniser has heard so far, in Latin script (D3); null until it hears a word it knows.
+     */
+    data class Listening(val segments: Int, val words: String? = null) : DockUiState
 
     data class ReadBack(val plan: Plan) : DockUiState
 
@@ -38,5 +41,6 @@ sealed interface DockUiState {
     /** Face down (FR-PRIV-4): overrides every other state; nothing is drawn. */
     data object Chup : DockUiState
 
-    data class SetupNeeded(val qr: String) : DockUiState
+    /** D9: nothing set up can do this. [qr] is for a future setup link; null shows the phone-with-wrench glyph. */
+    data class SetupNeeded(val qr: String? = null) : DockUiState
 }

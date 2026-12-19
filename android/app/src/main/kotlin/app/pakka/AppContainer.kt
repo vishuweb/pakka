@@ -201,7 +201,7 @@ class AppContainer(val context: Context) {
     }
 
     private val listener = object : Listener {
-        override suspend fun listen(windowMs: Long): ListenResult = vosk.await().listen(windowMs)
+        override suspend fun listen(windowMs: Long, onWords: (String) -> Unit): ListenResult = vosk.await().listen(windowMs, onWords)
 
         @OptIn(ExperimentalCoroutinesApi::class)
         override fun endOfSpeech() {

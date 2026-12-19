@@ -15,6 +15,15 @@ class SpeechPartsTest {
         assertEquals("एसी बंद", Recogniser.textOf("{\"text\" : \"[unk] एसी बंद\"}"))
     }
 
+    /** D3: Vosk's words so far, as {"partial" : "..."}, without `[unk]`. */
+    @Test
+    fun partialText() {
+        assertEquals("एसी चौबीस", Recogniser.partialOf("{\n  \"partial\" : \"एसी [unk] चौबीस\"\n}"))
+        assertEquals("", Recogniser.partialOf("{\"text\" : \"एसी चौबीस\"}"), "a final result is not a partial")
+        assertEquals("", Recogniser.partialOf("{\"partial\" : \"\"}"))
+        assertEquals("", Recogniser.partialOf("{\"partial\" : \"[unk]\"}"))
+    }
+
     @Test
     fun listenClock() {
         val c = ListenClock(windowMs = 4_000)

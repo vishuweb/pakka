@@ -20,12 +20,22 @@ data class BedsideView(
     val yes: Boolean,
     val tone: Tone,
     val receipt: Boolean,
+    /** D3: the parent's own words while listening and thinking, one line under the button in place of "Boliye". */
+    val words: String? = null,
+    /**
+     * Moves a step each minute ([burnInStep]) so nothing burns into an OLED panel: the idle clock, and any screen that
+     * can stay up all day.
+     */
+    val burnIn: Boolean = clock == ClockSize.LARGE,
 )
 
 enum class ClockSize { LARGE, SMALL, NONE }
 
-/** [SUCCESS] only for a display reading ("pakka"); a beep stays [NORMAL] (UI-UX §2 principle 2). */
-enum class Tone { NORMAL, SUCCESS, FAULT }
+/**
+ * [RESULT] is a beep heard, a TV sound change, or sent; [SUCCESS] only for a display reading ("pakka", UI-UX §2
+ * principle 2); [FAULT] a failure. Everything else, questions included, is [NORMAL].
+ */
+enum class Tone { NORMAL, RESULT, SUCCESS, FAULT }
 
 enum class ChipIcon { AC, TV, FAN, MOON, CLOCK }
 
@@ -153,8 +163,11 @@ fun bedside(s: DockUiState, night: Boolean, zone: ZoneId): BedsideView {
             ClockSize.LARGE, weekday = false, idleChips(s.setpoint, s.acOff, s.offAtMs, zone),
             Hero.None, null, yes = false, Tone.NORMAL, receipt = false,
         )
-        is DockUiState.Listening ->
-            if (s.segments > 0) active(Hero.Mic(MicState.LISTENING), BedsideCopy.SPEAK) else active(Hero.Mic(MicState.THINKING), null)
+        // "Boliye" until the first word is heard; then the words, which stay while the request is worked out (D3).
+        is DockUiState.Listening -> (
+            if (s.segments > 0) active(Hero.Mic(MicState.LISTENING), BedsideCopy.SPEAK.takeIf { s.words == null })
+            else active(Hero.Mic(MicState.THINKING), null)
+            ).copy(words = s.words)
         is DockUiState.ReadBack -> plan(s.plan, yes = false, zone)
         is DockUiState.WaitingYes -> plan(s.plan, yes = true, zone)
         is DockUiState.Sending -> active(
@@ -164,12 +177,15 @@ fun bedside(s: DockUiState, night: Boolean, zone: ZoneId): BedsideView {
         is DockUiState.Acknowledged -> active(
             Hero.Value(s.device, s.value.takeIf { s.device != DeviceGlyph.TV }, StateGlyph.SOUND_WAVE),
             BedsideCopy.beeped(s.device),
+            Tone.RESULT,
         )
         is DockUiState.Verified -> active(Hero.Value(DeviceGlyph.AC, s.value, StateGlyph.DISPLAY_TICK), BedsideCopy.PAKKA, Tone.SUCCESS)
-        is DockUiState.SentUnconfirmed -> active(Hero.Value(s.device, s.level, StateGlyph.OUTLINED_ARROW), BedsideCopy.SENT)
+        is DockUiState.SentUnconfirmed -> active(Hero.Value(s.device, s.level, StateGlyph.OUTLINED_ARROW), BedsideCopy.SENT, Tone.RESULT)
         is DockUiState.Failed -> active(Hero.Value(s.device, null, StateGlyph.CROSS), BedsideCopy.noAnswer(s.device), Tone.FAULT)
         DockUiState.Chup -> BedsideView(ClockSize.NONE, weekday = false, emptyList(), Hero.None, null, yes = false, Tone.NORMAL, receipt = false)
-        is DockUiState.SetupNeeded -> active(Hero.Qr(s.qr), BedsideCopy.SETUP)
+        // While nothing is set up this is the daytime idle dock (D9), up all day, so it moves like the idle clock.
+        is DockUiState.SetupNeeded -> active(s.qr?.let { Hero.Qr(it) } ?: Hero.Value(DeviceGlyph.PHONE_WRENCH, null, null), BedsideCopy.SETUP)
+            .copy(burnIn = true)
     }
 }
 
@@ -266,7 +282,7 @@ object BedsideSizes {
     const val CHIP_GAP_MM = 2f
     const val CHIP_ROW_MM = 2 * CHIP_PAD_Y_MM + CHIP_TEXT_MM * LINE
 
-    /** The green "Haan" pill: its word, its padding above and below, and so its height. */
+    /** The "Haan" pill (green by day, dim red at night): its word, its padding above and below, and so its height. */
     const val YES_TEXT_MM = 7f
     const val YES_PAD_Y_MM = 2.5f
     const val YES_PILL_MM = 2 * YES_PAD_Y_MM + YES_TEXT_MM * LINE
@@ -361,4 +377,25 @@ object BedsideSizes {
 
     /** A value fills at most this share of its width, so it never touches the edges. */
     private const val VALUE_WIDTH_SHARE = 0.92f
+
+    /** The live words (D3): one line, 9 mm at most, shrinking to 6 mm. */
+    const val LIVE_MAX_MM = 9f
+    const val LIVE_MIN_MM = 6f
+
+    /**
+     * The live words on one line across [wMm]: the size that fills [VALUE_WIDTH_SHARE] of the width, at most
+     * [LIVE_MAX_MM]; if even [LIVE_MIN_MM] is too wide, the oldest words go behind "… " until the line fits.
+     */
+    fun liveLine(text: String, wMm: Float): Pair<String, Float> {
+        val room = wMm * VALUE_WIDTH_SHARE
+        val em = widthEm(text, semibold = true)
+        val size = if (em == 0f) LIVE_MAX_MM else minOf(LIVE_MAX_MM, room / em)
+        if (size >= LIVE_MIN_MM) return text to size
+        val words = text.split(' ').filter { it.isNotEmpty() }
+        for (k in 1 until words.size) {
+            val line = "… " + words.drop(k).joinToString(" ")
+            if (widthEm(line, semibold = true) * LIVE_MIN_MM <= room) return line to LIVE_MIN_MM
+        }
+        return words.lastOrNull().orEmpty() to LIVE_MIN_MM
+    }
 }

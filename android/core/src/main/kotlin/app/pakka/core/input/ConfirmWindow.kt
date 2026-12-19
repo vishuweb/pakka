@@ -8,11 +8,12 @@ class ConfirmWindow(val openedAtMs: Long, val lengthMs: Long = 6_000) {
     val deadlineMs: Long get() = openedAtMs + lengthMs
 
     /**
-     * [tapAtMs] is the time of a tap the dock read as YES (TapMeaning), during the read-back or after it; null if none.
-     * Returns true for yes, false once the window has passed with no yes, null while it is still open.
+     * [tapAtMs] is the time of a tap the dock read as YES (TapMeaning), a tap after the read-back ended (D2); null if
+     * none. A stamp from before [openedAtMs] is never a yes. Returns true for yes, false once the window has passed
+     * with no yes, null while it is still open.
      */
     fun answer(tapAtMs: Long?, nowMs: Long): Boolean? = when {
-        tapAtMs != null && tapAtMs <= deadlineMs -> true
+        tapAtMs != null && tapAtMs >= openedAtMs && tapAtMs <= deadlineMs -> true
         nowMs > deadlineMs -> false
         else -> null
     }

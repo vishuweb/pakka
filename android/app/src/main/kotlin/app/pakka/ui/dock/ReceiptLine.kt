@@ -9,8 +9,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import app.pakka.core.privacy.Receipt
 
-/** What one action used, for the receipt line. [label] is the accessibility text (UI-UX §5.4). */
-data class ReceiptView(val micSeconds: Long, val frames: Int, val networkSends: Int, val label: String) {
+/**
+ * What one action used, for the receipt line. [label] is the accessibility text (UI-UX §5.4). [shown]: the line shows
+ * for about 10 s after a result, then fades out and keeps its room (D12); the trace keeps the full record.
+ */
+data class ReceiptView(val micSeconds: Long, val frames: Int, val networkSends: Int, val label: String, val shown: Boolean = true) {
     companion object {
         fun of(r: Receipt) = ReceiptView(r.micSeconds, r.frames, r.networkSends, r.line())
     }

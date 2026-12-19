@@ -91,11 +91,58 @@ class KeyRouterTest {
         down(KeyEvent.KEYCODE_VOLUME_UP)
         now += 2_000
         phase = DockPhase.READBACK
-        down(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        assertTrue(down(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE), "a press during the read-back is consumed and ignored (D2)")
+        now += 2_000
+        phase = DockPhase.ASKING
+        down(KeyEvent.KEYCODE_VOLUME_UP)
         now += 2_000
         phase = DockPhase.SENDING
         assertTrue(down(KeyEvent.KEYCODE_VOLUME_UP), "consumed even when ignored")
         assertEquals(listOf(TapAction.END_SPEECH, TapAction.YES), actions)
+    }
+
+    /** D2: a press while the read-back is still being said is no yes, and the next yes waits 1.5 s from it. */
+    @Test
+    fun aPressDuringTheReadBackIsIgnoredAndRestartsTheGate() {
+        val t = now
+        phase = DockPhase.READBACK
+        down(KeyEvent.KEYCODE_VOLUME_UP)
+        phase = DockPhase.ASKING
+        now = t + 1_000
+        down(KeyEvent.KEYCODE_VOLUME_UP)
+        assertEquals(emptyList(), actions, "1 s after the ignored press: too soon for a yes")
+        now = t + 2_600
+        down(KeyEvent.KEYCODE_VOLUME_UP)
+        assertEquals(listOf(TapAction.YES), actions)
+    }
+
+    /** D2: tremor or impatient presses across the end of the read-back never turn into a yes. */
+    @Test
+    fun aBurstOfPressesNeverBecomesAYes() {
+        val t = now
+        phase = DockPhase.READBACK
+        for (s in 0..2) {
+            now = t + s * 1_000L
+            down(KeyEvent.KEYCODE_VOLUME_UP)
+        }
+        phase = DockPhase.ASKING   // at t + 2.5 s the read-back has ended
+        for (s in 3..6) {
+            now = t + s * 1_000L
+            down(KeyEvent.KEYCODE_VOLUME_UP)
+        }
+        assertEquals(emptyList(), actions)
+    }
+
+    @Test
+    fun aPressInAskingAfterAPauseIsAYes() {
+        phase = DockPhase.ASKING
+        val t = now
+        down(KeyEvent.KEYCODE_VOLUME_UP)
+        now = t + 1_000
+        down(KeyEvent.KEYCODE_VOLUME_UP)
+        now = t + 2_600   // 1.6 s after the last press of any kind
+        down(KeyEvent.KEYCODE_VOLUME_UP)
+        assertEquals(listOf(TapAction.YES, TapAction.YES), actions)
     }
 
     @Test

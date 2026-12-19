@@ -44,9 +44,11 @@ val DayDock = DockPalette(
 
 /**
  * Dock design A, the bedside clock (D-31). By day: warm white text, amber for the button, green for "pakka" and for
- * the "Haan" pill. At night everything is one dim red (kinder to eyes adjusted to the dark); success, beep, sent and
- * failure still differ by glyph and word. Contrast on black: day text 17:1, muted 6.6:1; night text 5.7:1, muted
- * 4.6:1. Night results at 5.7:1 are below UI-UX §6's 7.8:1: one red cannot reach it (D-31).
+ * the "Haan" pill. At night the dock is dim red (kinder to eyes adjusted to the dark), and a result (a beep heard, a
+ * TV sound change, sent, a display reading, or a failure) takes orange-red [result] #FF7540, 7.87:1 on black, which
+ * meets UI-UX §6's 7.8:1 (D-32). The idle clock, chips, the "Haan" pill ([yes]) and everything else at night stay
+ * #E5543A (5.7:1). Results still differ by glyph and word, not by colour alone. Contrast on black: day text 17:1,
+ * muted 6.6:1; night muted 4.6:1.
  */
 @Immutable
 data class BedsidePalette(
@@ -54,9 +56,14 @@ data class BedsidePalette(
     val muted: Color,
     val accent: Color,
     val onAccent: Color,
+    /** A result that is not a display reading or a failure: a beep heard, a TV sound change, or sent. */
+    val result: Color,
+    /** A display reading ("pakka") only. */
     val success: Color,
-    val onSuccess: Color,
     val fault: Color,
+    /** The "Haan" pill: a question, so not a result colour. */
+    val yes: Color,
+    val onYes: Color,
     val line: Color,
     val demoDigits: Color,
 )
@@ -66,9 +73,11 @@ val DayBedside = BedsidePalette(
     muted = Color(0xFF9A8F7D),
     accent = Color(0xFFFFB21E),
     onAccent = Color(0xFF000000),
+    result = Color(0xFFF3E9D6),
     success = Color(0xFF6DD58C),
-    onSuccess = Color(0xFF00210B),
     fault = Color(0xFFFF6A50),
+    yes = Color(0xFF6DD58C),
+    onYes = Color(0xFF00210B),
     line = Color(0xFF4A3F2E),
     demoDigits = Color(0xFF7FE3FF),
 )
@@ -78,9 +87,11 @@ val NightBedside = BedsidePalette(
     muted = Color(0xFFC84E36),
     accent = Color(0xFFE5543A),
     onAccent = Color(0xFF000000),
-    success = Color(0xFFE5543A),
-    onSuccess = Color(0xFF000000),
-    fault = Color(0xFFE5543A),
+    result = Color(0xFFFF7540),
+    success = Color(0xFFFF7540),
+    fault = Color(0xFFFF7540),
+    yes = Color(0xFFE5543A),
+    onYes = Color(0xFF000000),
     line = Color(0xFF6E2618),
     demoDigits = Color(0xFFC84E36),
 )

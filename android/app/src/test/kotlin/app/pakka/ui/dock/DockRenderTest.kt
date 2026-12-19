@@ -149,6 +149,16 @@ class DockRenderTest {
         assertEquals("V22", v.voice)
     }
 
+    /** D9: no setup link exists yet, so the setup-needed screen has no code to show. */
+    @Test
+    fun setupNeededWithoutACodeHasAnEmptyCentre() {
+        val v = r(DockUiState.SetupNeeded())
+        assertEquals(listOf(RailItem(DeviceGlyph.PHONE_WRENCH)), v.rail)
+        assertEquals(Centre.Empty, v.centre)
+        assertEquals("V22", v.voice)
+        assertEquals(false, v.receipt)
+    }
+
     @Test
     fun acOffPlanShowsTheOffGlyphAndNoNumber() {
         val off = Plan(listOf(Step.AcSet(sleep26.copy(power = false))), PlanSource.GRAMMAR)

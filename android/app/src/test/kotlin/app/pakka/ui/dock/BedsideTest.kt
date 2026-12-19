@@ -97,6 +97,26 @@ class BedsideTest {
         assertNull(closed.caption, "no \"Boliye\" once the mic has closed")
     }
 
+    /** D3: the parent's own words replace "Boliye" once the recogniser hears any. */
+    @Test
+    fun listeningShowsTheWordsInsteadOfBoliye() {
+        val v = b(DockUiState.Listening(4, "AC 24 kar do"))
+        assertEquals("AC 24 kar do", v.words)
+        assertNull(v.caption)
+        assertEquals(Hero.Mic(MicState.LISTENING), v.hero)
+        assertEquals(BedsideCopy.SPEAK, b(DockUiState.Listening(4)).caption)
+        assertNull(b(DockUiState.Listening(4)).words)
+    }
+
+    @Test
+    fun thinkingKeepsTheWordsHeard() {
+        val v = b(DockUiState.Listening(0, "AC 24 kar do"))
+        assertEquals("AC 24 kar do", v.words)
+        assertEquals(Hero.Mic(MicState.THINKING), v.hero)
+        assertNull(v.caption)
+        assertNull(b(DockUiState.ReadBack(bedtime)).words, "the read-back replaces them")
+    }
+
     @Test
     fun dayIdleFollowsTheSameOffRuleAsNight() {
         val v = b(DockUiState.IdleDay(null, offAtMs = fourAm, acOff = true))
@@ -174,16 +194,34 @@ class BedsideTest {
 
         val beep = b(DockUiState.Acknowledged(26))
         assertEquals("AC ne beep kiya", beep.caption)
-        assertEquals(Tone.NORMAL, beep.tone)
+        assertEquals(Tone.RESULT, beep.tone)
         assertEquals(Hero.Value(DeviceGlyph.AC, 26, StateGlyph.SOUND_WAVE), beep.hero)
 
         for (s in listOf(
             DockUiState.Acknowledged(26), DockUiState.Acknowledged(null, DeviceGlyph.TV),
             DockUiState.SentUnconfirmed(DeviceGlyph.FAN, 2), DockUiState.Failed(DeviceGlyph.AC),
-            DockUiState.Sending(DeviceGlyph.AC, 26), DockUiState.IdleDay(26),
+            DockUiState.Sending(DeviceGlyph.AC, 26), DockUiState.IdleDay(26), DockUiState.SetupNeeded(),
         )) {
             assertFalse(b(s).caption.orEmpty().contains("pakka", ignoreCase = true), "$s")
             assertTrue(b(s).tone != Tone.SUCCESS, "$s")
+        }
+    }
+
+    /** D-32: only the result states take the night's brighter result colour; questions and idle stay the dim red. */
+    @Test
+    fun onlyResultsUseAResultTone() {
+        for (s in listOf(DockUiState.Acknowledged(26), DockUiState.Acknowledged(null, DeviceGlyph.TV), DockUiState.SentUnconfirmed(DeviceGlyph.FAN, 2))) {
+            assertEquals(Tone.RESULT, b(s).tone, "$s")
+            assertEquals(Tone.RESULT, b(s, night = true).tone, "$s at night")
+        }
+        assertEquals(Tone.SUCCESS, b(DockUiState.Verified(26)).tone)
+        assertEquals(Tone.FAULT, b(DockUiState.Failed(DeviceGlyph.AC)).tone)
+        for (s in listOf(
+            DockUiState.IdleDay(26), DockUiState.IdleNight(26, acOff = false), DockUiState.Listening(4), DockUiState.Listening(0),
+            DockUiState.ReadBack(bedtime), DockUiState.WaitingYes(bedtime), DockUiState.Sending(DeviceGlyph.AC, 26),
+            DockUiState.SetupNeeded(),
+        )) {
+            assertEquals(Tone.NORMAL, b(s).tone, "$s")
         }
     }
 
@@ -228,6 +266,39 @@ class BedsideTest {
         val v = b(DockUiState.SetupNeeded("https://pakka.invalid/setup"))
         assertEquals(Hero.Qr("https://pakka.invalid/setup"), v.hero)
         assertEquals(BedsideCopy.SETUP, v.caption)
+    }
+
+    /** D9: with no setup link the centre is the phone with the wrench, and the copy deck's line under it. */
+    @Test
+    fun setupNeededWithoutACodeShowsThePhoneAndTheLine() {
+        for (night in listOf(false, true)) {
+            val v = b(DockUiState.SetupNeeded(), night)
+            assertEquals(Hero.Value(DeviceGlyph.PHONE_WRENCH, null, null), v.hero)
+            assertEquals(BedsideCopy.SETUP, v.caption)
+            assertEquals(ClockSize.SMALL, v.clock)
+            assertFalse(v.receipt)
+        }
+    }
+
+    /**
+     * Screens that can stay up all day move a step each minute so nothing burns into the panel: the idle clock, and
+     * the setup screen, which is the daytime idle dock while nothing is set up (D9). Short-lived screens stay still.
+     */
+    @Test
+    fun screensThatCanStayAllDayMoveAgainstBurnIn() {
+        for (night in listOf(false, true)) {
+            assertTrue(b(DockUiState.IdleDay(26), night).burnIn)
+            assertTrue(b(DockUiState.IdleNight(26, acOff = false), night).burnIn)
+            assertTrue(b(DockUiState.SetupNeeded(), night).burnIn, "setup needed at night $night")
+            assertTrue(b(DockUiState.SetupNeeded("https://pakka.invalid/setup"), night).burnIn)
+        }
+        for (s in listOf(
+            DockUiState.Listening(4), DockUiState.Listening(0, "AC 24"), DockUiState.ReadBack(bedtime), DockUiState.WaitingYes(bedtime),
+            DockUiState.Sending(DeviceGlyph.AC, 26), DockUiState.Acknowledged(26), DockUiState.Verified(26),
+            DockUiState.SentUnconfirmed(DeviceGlyph.FAN, 2), DockUiState.Failed(DeviceGlyph.AC), DockUiState.Chup,
+        )) {
+            assertFalse(b(s).burnIn, "$s")
+        }
     }
 
     @Test
@@ -334,6 +405,26 @@ class BedsideTest {
             val size = BedsideSizes.valueTextMm(text, col, row, glyph)
             assertTrue(size >= 12f, "26 degree on its side with h = $h: $size mm")
         }
+    }
+
+    @Test
+    fun liveWordsStayOnOneLine() {
+        for (w in listOf(portraitW, landW / 2)) {
+            for (text in listOf("AC", "AC 24 kar do", "Sone ja rahi hoon", "TV ki awaaz kam kar do")) {
+                val (line, size) = BedsideSizes.liveLine(text, w)
+                if (text.length <= 17) assertEquals(text, line, "$text fits whole in $w mm")
+                else assertTrue(line == text || line.startsWith("… ") && text.endsWith(line.removePrefix("… ")), "$text -> $line")
+                assertTrue(size in BedsideSizes.LIVE_MIN_MM..BedsideSizes.LIVE_MAX_MM, "$text: $size mm")
+                assertTrue(BedsideSizes.widthEm(line, semibold = true) * size <= 0.92f * w + 0.01f, "$text in $w mm")
+            }
+            val long = "AC 24 kar do TV ki awaaz kam kar do pankha band"   // 12 words
+            val (line, size) = BedsideSizes.liveLine(long, w)
+            assertTrue(line.startsWith("…"), line)
+            assertTrue(line.endsWith("band"), line)
+            assertEquals(BedsideSizes.LIVE_MIN_MM, size)
+            assertTrue(BedsideSizes.widthEm(line, semibold = true) * size <= 0.92f * w + 0.01f, "$line in $w mm")
+        }
+        assertEquals(BedsideSizes.LIVE_MAX_MM, BedsideSizes.liveLine("AC", portraitW).second, "short words stay at 9 mm")
     }
 
     @Test

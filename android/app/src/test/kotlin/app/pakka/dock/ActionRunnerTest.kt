@@ -71,14 +71,23 @@ class ActionRunnerTest {
         }
     }
 
-    /** Hears what it is given, one result per listen; a Throwable is thrown (the mic could not start). */
-    private class FakeListener(vararg results: Any) : Listener {
+    /**
+     * Hears what it is given, one result per listen; a Throwable is thrown (the mic could not start). [words] are the
+     * recogniser's words so far (D3), passed on 300 ms apart while it listens.
+     */
+    private class FakeListener(vararg results: Any, val words: List<String> = emptyList()) : Listener {
         private val queue = ArrayDeque(results.toList())
         var ended = 0
         var listens = 0
-        override suspend fun listen(windowMs: Long): ListenResult {
+        override suspend fun listen(windowMs: Long, onWords: (String) -> Unit): ListenResult {
             listens++
-            delay(1_500)
+            var left = 1_500L
+            for (w in words) {
+                delay(300)
+                left -= 300
+                onWords(w)
+            }
+            delay(left)
             return when (val r = queue.removeFirstOrNull() ?: ListenResult.Silence) {
                 is Throwable -> throw r
                 else -> r as ListenResult
@@ -142,7 +151,8 @@ class ActionRunnerTest {
         planner: Planner? = null,
         sendAlert: (suspend (PendingAlert) -> Boolean)? = null,
         consented: Set<FaultType> = setOf(FaultType.AC_NOT_RESPONDING),
-        home: Home = Home(ac = lg),
+        /** The devices set up; a test may change it, as pairing or device setup does. */
+        var home: Home = Home(ac = lg),
         levels: List<Double?> = emptyList(),
         chup: () -> Boolean = { false },
     ) {
@@ -150,7 +160,10 @@ class ActionRunnerTest {
         val levels = ArrayDeque(levels)
         val windows = mutableListOf<Long>()
         val base = LocalDate.of(2026, 12, 18).atTime(at).atZone(zone).toInstant().toEpochMilli()
-        val clock = { base + scope.testScheduler.currentTime }
+
+        /** A step in the wall clock, as network time can make; the monotonic clock never steps. */
+        var skewMs = 0L
+        val clock = { base + scope.testScheduler.currentTime + skewMs }
         val port = FakeIrPort()
 
         /** The AC's beep for the last frame: off gives the long beep, the first frame (AC was off) beep-beep, then beep. */
@@ -173,8 +186,9 @@ class ActionRunnerTest {
             scope = scope.backgroundScope, ir = port, voice = voice, listener = listener,
             grammar = IntentGrammar(Phrases.DEFAULT), planner = planner, beeps = beeps, display = display,
             alerts = alerts, trace = { trace += it }, night = NightPolicy(), clock = clock, zone = zone,
-            home = { home }, templates = { VirtualAc.TEMPLATES }, offTimer = offTimer,
+            home = { this.home }, templates = { VirtualAc.TEMPLATES }, offTimer = offTimer,
             io = StandardTestDispatcher(scope.testScheduler), sendAlert = sendAlert,
+            elapsedMs = { scope.testScheduler.currentTime },
             soundLevel = { ms -> windows += ms; delay(ms); this.levels.removeFirstOrNull() },
             chup = chup,
         )
@@ -186,9 +200,9 @@ class ActionRunnerTest {
             }
         }
 
-        /** A yes tap [ms] after the read-back starts. */
-        fun yesAfterReadBackStarts(scope: CoroutineScope, ms: Long) = scope.launch {
-            runner.phase.first { it == DockPhase.READBACK }
+        /** A yes tap [ms] after the read-back has ended and the dock asks (D2: a press during the read-back is no yes). */
+        fun yesAfterAsking(scope: CoroutineScope, ms: Long = 500L) = scope.launch {
+            runner.phase.first { it == DockPhase.ASKING }
             delay(ms)
             runner.taps.emit(TapAction.YES)
         }
@@ -242,7 +256,7 @@ class ActionRunnerTest {
             this, LocalTime.of(20, 0), listener = FakeListener(ListenResult.Heard("दूसरा चैनल लगाओ", ByteArray(0))),
             home = Home(ac = lg, stb = LgTv, favourites = mapOf(2 to "105")),
         )
-        r.yesAfterReadBackStarts(this, 1_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertEquals(listOf(TvKey.DIGIT_1, TvKey.DIGIT_0, TvKey.DIGIT_5).map { LgTv.key(it) }, r.port.sent, "${r.voice.said} ${r.trace}")
@@ -263,7 +277,7 @@ class ActionRunnerTest {
     @Test
     fun aPressInChupSkipsListeningAsksTheOfferAndCapsTheResultAtSent() = runTest {
         val r = Rig(this, LocalTime.of(15, 0), chup = { true })
-        r.yesAfterReadBackStarts(this, 1_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertEquals(0, r.listen.listens, "the mic is off: nothing to hear")
@@ -303,7 +317,7 @@ class ActionRunnerTest {
     @Test
     fun tvOffWithAYesSendsTheDiscreteOffAndTheSoundStoppingAcknowledgesIt() = runTest {
         val r = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Heard("tv band karo", ByteArray(0))), home = withTvAndFan, levels = listOf(-40.0, -75.0))
-        r.yesAfterReadBackStarts(this, 1_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertEquals(listOf(LgTv.power(false)), r.port.sent)
@@ -327,7 +341,7 @@ class ActionRunnerTest {
     @Test
     fun aTvThatStaysQuietIsSentNotConfirmed() = runTest {
         val r = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Heard("tv chalao", ByteArray(0))), home = withTvAndFan, levels = listOf(-75.0, -75.0))
-        r.yesAfterReadBackStarts(this, 1_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertEquals(listOf(LgTv.power(true)), r.port.sent)
@@ -338,7 +352,7 @@ class ActionRunnerTest {
     @Test
     fun aFanSpeedSendsAtombergsCodeAndSaysV09() = runTest {
         val r = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Heard("pankha do pe", ByteArray(0))), home = withTvAndFan)
-        r.yesAfterReadBackStarts(this, 1_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertEquals(listOf(AtombergFan.speed(2)), r.port.sent)
@@ -355,7 +369,7 @@ class ActionRunnerTest {
             home = withTvAndFan,
         )
         repeat(3) { i ->
-            r.yesAfterReadBackStarts(this, 1_000)
+            r.yesAfterAsking(this)
             r.runner.submit(ActionRequest.Tap)
             r.done(i + 1)
         }
@@ -366,7 +380,7 @@ class ActionRunnerTest {
     @Test
     fun tvTheekKaroIsReadBackAndRunsTheRescueOnlyAfterTheYes() = runTest {
         val r = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Heard("tv theek karo", ByteArray(0))), home = withTvAndFan, levels = listOf(-75.0, -45.0))
-        r.yesAfterReadBackStarts(this, 1_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertEquals(Clip.Phrase("tv_theek"), r.voice.said[1].first())
@@ -382,7 +396,7 @@ class ActionRunnerTest {
     @Test
     fun aRescueThatHearsNothingSaysSo() = runTest {
         val r = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Heard("tv theek karo", ByteArray(0))), home = withTvAndFan, levels = listOf(-75.0, -75.0, -75.0))
-        r.yesAfterReadBackStarts(this, 1_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertEquals(VoiceLines.tvNoSound(), r.voice.said.last())
@@ -391,7 +405,7 @@ class ActionRunnerTest {
     @Test
     fun theSleepRoutineSendsTvFanAndAcInOrderThenAnnouncesTheAc() = runTest {
         val r = Rig(this, LocalTime.of(21, 30), home = withTvAndFan, levels = listOf(-40.0, -75.0))
-        r.yesAfterReadBackStarts(this, 3_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertEquals(listOf(LgTv.power(false), AtombergFan.speed(2), comfortFrame), r.port.sent)
@@ -408,7 +422,7 @@ class ActionRunnerTest {
     @Test
     fun soRahaHoonWithAYesTapSendsTheFrameAndTheBeepGivesAcknowledged() = runTest {
         val r = Rig(this, LocalTime.of(21, 30))
-        r.yesAfterReadBackStarts(this, 3_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertEquals(listOf(comfortFrame), r.port.sent)
@@ -430,7 +444,7 @@ class ActionRunnerTest {
         val r = Rig(this, LocalTime.of(21, 30), display = d)
         d.port = r.port
         assertEquals(null, d.preparedBeforeSend, "an idle runner starts no camera")
-        r.yesAfterReadBackStarts(this, 3_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertEquals(true, d.preparedBeforeSend, "prepare() ran before the first frame went out")
@@ -440,7 +454,7 @@ class ActionRunnerTest {
     @Test
     fun theDisplayReadingTheTargetGivesVerified() = runTest {
         val r = Rig(this, LocalTime.of(21, 30), display = FakeDisplay(DisplayRead.Value(26, 0.8f)))
-        r.yesAfterReadBackStarts(this, 3_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertTrue(DockUiState.Verified(26) in r.states)
@@ -485,13 +499,44 @@ class ActionRunnerTest {
         assertEquals(listOf(comfortFrame), r.port.sent)
     }
 
+    /** D2: a press while Pakka is still reading back is not a yes, so nothing is sent. */
+    @Test
+    fun aTapDuringTheReadBackIsNotAYes() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30))
+        launch {
+            r.runner.phase.first { it == DockPhase.READBACK }
+            delay(100)
+            r.runner.taps.emit(TapAction.YES)
+        }
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(emptyList(), r.port.sent)
+        assertTrue("\"confirm\":false" in r.trace.single(), r.trace.single())
+        assertEquals(VoiceLines.v04(), r.voice.said.last())
+    }
+
+    @Test
+    fun aTapDuringTheReadBackDoesNotBlockALaterYes() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30))
+        launch {
+            r.runner.phase.first { it == DockPhase.READBACK }
+            delay(100)
+            r.runner.taps.emit(TapAction.YES)
+        }
+        r.yesAfterAsking(this)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(listOf(comfortFrame), r.port.sent)
+    }
+
     @Test
     fun anOffTimeSubmittedMidCommandRunsAfterIt() = runTest {
         val r = Rig(this, LocalTime.of(21, 30))
         launch {
             r.runner.phase.first { it == DockPhase.READBACK }
             r.runner.submit(ActionRequest.OffTime)
-            delay(1_000)
+            r.runner.phase.first { it == DockPhase.ASKING }
+            delay(500)
             r.runner.taps.emit(TapAction.YES)
         }
         r.runner.submit(ActionRequest.Tap)
@@ -512,7 +557,8 @@ class ActionRunnerTest {
         launch {
             r.runner.phase.first { it == DockPhase.READBACK }
             r.runner.submit(restore(RestoreAction.Resend(at24)))
-            delay(1_000)
+            r.runner.phase.first { it == DockPhase.ASKING }
+            delay(500)
             r.runner.taps.emit(TapAction.YES)
         }
         r.runner.submit(ActionRequest.Tap)
@@ -587,7 +633,7 @@ class ActionRunnerTest {
     @Test
     fun rescheduleOffReArmsTheOffTimeOnlyWhileItIsStillAhead() = runTest {
         val r = Rig(this, LocalTime.of(21, 30))
-        r.yesAfterReadBackStarts(this, 3_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertEquals(1, r.offTimer.scheduled.size)
@@ -618,7 +664,7 @@ class ActionRunnerTest {
     @Test
     fun failedTwiceRetriesOnceThenSaysV12AndRaisesTheAlert() = runTest {
         val r = Rig(this, LocalTime.of(21, 30), answers = false)
-        r.yesAfterReadBackStarts(this, 3_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertEquals(listOf(comfortFrame, comfortFrame), r.port.sent, "exactly one retry")
@@ -632,7 +678,7 @@ class ActionRunnerTest {
     fun theAlertLineSaysToldOnlyWhenTheRelayTookItWithinFiveSeconds() = runTest {
         val sent = mutableListOf<PendingAlert>()
         val r = Rig(this, LocalTime.of(21, 30), answers = false, sendAlert = { sent += it; delay(1_200); true })
-        r.yesAfterReadBackStarts(this, 3_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertEquals(VoiceLines.v12(26, VoiceLines.Alert.DELIVERED), r.voice.said.last())
@@ -643,7 +689,7 @@ class ActionRunnerTest {
     fun aRelayThatTakesLongerThanFiveSecondsOrRefusesGivesWillBeTold() = runTest {
         for (send in listOf<suspend (PendingAlert) -> Boolean>({ delay(6_000); true }, { false })) {
             val r = Rig(this, LocalTime.of(21, 30), answers = false, sendAlert = send)
-            r.yesAfterReadBackStarts(this, 3_000)
+            r.yesAfterAsking(this)
             r.runner.submit(ActionRequest.Tap)
             r.done(1)
             assertEquals(VoiceLines.v12(26, VoiceLines.Alert.QUEUED), r.voice.said.last())
@@ -654,7 +700,7 @@ class ActionRunnerTest {
     fun atNightTheAlertIsNotSentNowAndTheLineSaysMorning() = runTest {
         val sent = mutableListOf<PendingAlert>()
         val r = Rig(this, LocalTime.of(23, 30), answers = false, sendAlert = { sent += it; true })
-        r.yesAfterReadBackStarts(this, 3_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertTrue(sent.isEmpty(), "a night alert waits for 06:00")
@@ -664,7 +710,7 @@ class ActionRunnerTest {
     @Test
     fun failedAtNightSaysV13() = runTest {
         val r = Rig(this, LocalTime.of(23, 30), answers = false)
-        r.yesAfterReadBackStarts(this, 3_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertEquals(VoiceLines.v13(alertsOn = true), r.voice.said.last())
@@ -681,7 +727,7 @@ class ActionRunnerTest {
     @Test
     fun silenceAt2000OffersTheBedtimeRoutine() = runTest {
         val r = Rig(this, LocalTime.of(19, 59, 59), listener = FakeListener(ListenResult.Silence))
-        r.yesAfterReadBackStarts(this, 500)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         val q = r.voice.said[1]
@@ -699,7 +745,7 @@ class ActionRunnerTest {
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertEquals(emptyList(), r.port.sent)
-        r.yesAfterReadBackStarts(this, 1_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(2)
         assertEquals(listOf(comfortFrame), r.port.sent)
@@ -725,7 +771,7 @@ class ActionRunnerTest {
             override suspend fun planText(text: String, state: String): List<ToolCall>? = null
         }
         val r = Rig(this, LocalTime.of(15, 0), listener = FakeListener(ListenResult.Heard("कुछ और", ByteArray(0))), planner = planner)
-        r.yesAfterReadBackStarts(this, 500)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertEquals(listOf(lg.encode(AcState.COMFORT.copy(tempC = 24))), r.port.sent)
@@ -740,7 +786,7 @@ class ActionRunnerTest {
             override fun lastStats() = PlanStats("gpu+audio", audioMs = 2_000, llmMs = 1_500, outcome = "ok", thermalHeadroom = 0.4f)
         }
         val r = Rig(this, LocalTime.of(15, 0), listener = FakeListener(ListenResult.Heard("कुछ और", ByteArray(64_000))), planner = planner)
-        r.yesAfterReadBackStarts(this, 500)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         val line = r.trace.single()
@@ -762,7 +808,7 @@ class ActionRunnerTest {
         val r = Rig(this, LocalTime.of(15, 0), listener = listener, planner = planner)
         val seen = mutableListOf<Boolean>()
         val watch = launch { r.runner.typed.collect { seen += it } }
-        r.yesAfterReadBackStarts(this, 500)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Typed("thoda thanda kar do"))
         r.done(1)
         watch.cancel()
@@ -812,7 +858,7 @@ class ActionRunnerTest {
     fun aSendRefusedByTheRateLimitSaysNothingChangedAndRaisesNoAlert() = runTest {
         val r = Rig(this, LocalTime.of(15, 0), listener = FakeListener(*Array(7) { ListenResult.Heard("सो रहा हूँ", ByteArray(0)) }))
         repeat(7) {
-            r.yesAfterReadBackStarts(this, 500)
+            r.yesAfterAsking(this)
             r.runner.submit(ActionRequest.Tap)
             r.done(it + 1)
         }
@@ -885,7 +931,7 @@ class ActionRunnerTest {
             io = StandardTestDispatcher(testScheduler),
         )
         repeat(10) {
-            launch { runner.phase.first { it == DockPhase.READBACK }; delay(1_000); runner.taps.emit(TapAction.YES) }
+            launch { runner.phase.first { it == DockPhase.ASKING }; delay(500); runner.taps.emit(TapAction.YES) }
             runner.submit(ActionRequest.Tap)
             while (trace.size < it + 1) delay(50)
             delay(5_000)   // a person's pace: 10 commands stay under 6 a minute (FR-SAFE-4)
@@ -956,7 +1002,7 @@ class ActionRunnerTest {
         while (r.trace.isEmpty()) delay(100)
         assertEquals(PairedAc("GREE", forced = true, templates = emptyMap()), r.store.p)
         assertTrue("\"path\":\"forced_family\"" in r.trace[0] && "\"forced_family\":true" in r.trace[0], r.trace[0])
-        launch { r.runner.phase.first { it == DockPhase.READBACK }; delay(1_000); r.runner.taps.emit(TapAction.YES) }
+        launch { r.runner.phase.first { it == DockPhase.ASKING }; delay(500); r.runner.taps.emit(TapAction.YES) }
         r.runner.submit(ActionRequest.Tap)
         while (r.trace.size < 2) delay(100)
         assertTrue("\"verify\":\"ACKNOWLEDGED\"" in r.trace[1] && "\"forced_family\":true" in r.trace[1], r.trace[1])
@@ -968,7 +1014,7 @@ class ActionRunnerTest {
     @Test
     fun twoCopiesSendEachFrameTwiceAtLeastHundredMsApart() = runTest {
         val r = pairRig(VirtualAc.Hidden.Protocol("LG"), MemoryStore(PairedAc("LG", forced = false, templates = VirtualAc.TEMPLATES, copies = 2)))
-        launch { r.runner.phase.first { it == DockPhase.READBACK }; delay(1_000); r.runner.taps.emit(TapAction.YES) }
+        launch { r.runner.phase.first { it == DockPhase.ASKING }; delay(500); r.runner.taps.emit(TapAction.YES) }
         r.runner.submit(ActionRequest.Tap)
         while (r.trace.isEmpty()) delay(100)
         val starts = Regex("\"tx_start_ms\":\\[(\\d+),(\\d+)]").find(r.trace.single())!!.groupValues
@@ -981,7 +1027,7 @@ class ActionRunnerTest {
     fun theReceiptCountsTheCameraFramesAndTheCameraStopsWithTheAction() = runTest {
         val d = FakeDisplay(DisplayRead.Value(26, 0.8f)).apply { use = FrameUse(30, saved = 2) }
         val r = Rig(this, LocalTime.of(21, 30), display = d)
-        r.yesAfterReadBackStarts(this, 3_000)
+        r.yesAfterAsking(this)
         r.runner.submit(ActionRequest.Tap)
         r.done(1)
         assertTrue(DockUiState.Verified(26) in r.states)
@@ -989,6 +1035,278 @@ class ActionRunnerTest {
         assertEquals(28, receipt.frames)
         assertTrue("28 frames deleted, 2 saved" in receipt.label, receipt.label)
         assertTrue(d.finishes >= 1)
+    }
+
+    // ---- D3: the parent's words while listening ------------------------------------------------------------------
+
+    @Test
+    fun theDockShowsTheWordsWhileListeningAndKeepsThemUntilTheReadBack() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Heard("एसी चौबीस पे", ByteArray(0)), words = listOf("एसी", "एसी चौबीस")))
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        val live = listOf(
+            DockUiState.Listening(4, "AC"), DockUiState.Listening(4, "AC 24"), DockUiState.Listening(0, "AC 24 pe"),
+        )
+        val at = live.map { r.states.indexOf(it) }
+        assertTrue(at.all { it >= 0 } && at == at.sorted(), "${r.states}")
+        assertTrue(r.states.indexOfFirst { it is DockUiState.ReadBack } > at.last(), "the words stay until the read-back: ${r.states}")
+        assertEquals(DockUiState.Listening(4), r.states[at.first() - 1], "\"Boliye\" until the first word")
+    }
+
+    @Test
+    fun aSilentPressShowsNoWords() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Silence))
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertTrue(r.states.filterIsInstance<DockUiState.Listening>().all { it.words == null }, "${r.states}")
+        assertTrue(DockUiState.Listening(0) in r.states)
+    }
+
+    @Test
+    fun wordsOutsideTheTableAreNotShown() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), FakeListener(ListenResult.Heard("कल", ByteArray(0)), words = listOf("कल")))
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertTrue(r.states.filterIsInstance<DockUiState.Listening>().all { it.words == null }, "nothing in Devanagari: ${r.states}")
+    }
+
+    // ---- D9: setup needed when nothing is set up -----------------------------------------------------------------
+
+    @Test
+    fun withNothingSetUpTheIdleDockShowsSetupNeededByDayAndTheClockAtNight() = runTest {
+        val day = Rig(this, LocalTime.of(15, 0), home = Home(null))
+        runCurrent()
+        assertEquals(DockUiState.SetupNeeded(), day.runner.ui.value)
+        assertEquals(DockPhase.IDLE, day.runner.phase.value, "a press still means a new request")
+        val night = Rig(this, LocalTime.of(23, 0), home = Home(null))
+        runCurrent()
+        assertEquals(DockUiState.IdleNight(null, acOff = false), night.runner.ui.value, "no words at night idle (D-31)")
+    }
+
+    @Test
+    fun aPressWithNothingSetUpSaysV22AndOpensNoMic() = runTest {
+        val d = FakeDisplay(DisplayRead.Value(26, 0.8f))
+        val r = Rig(this, LocalTime.of(15, 0), display = d, home = Home(null))
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(listOf(VoiceLines.v22()), r.voice.said, "no earcon, only V22")
+        assertEquals(0, r.listen.listens, "no mic opens")
+        assertNull(d.preparedBeforeSend, "and no camera")
+        assertTrue(r.port.sent.isEmpty())
+        assertTrue(r.states.all { it == DockUiState.SetupNeeded() }, "${r.states}")
+        assertTrue("\"path\":\"setup_needed\"" in r.trace.single(), r.trace.single())
+
+        val n = Rig(this, LocalTime.of(23, 0), home = Home(null))
+        n.runner.submit(ActionRequest.Tap)
+        n.done(1)
+        assertEquals(listOf(VoiceLines.v22()), n.voice.said, "a press asked for it, so it is said at night too")
+        assertEquals(DockUiState.SetupNeeded(), n.runner.ui.value)
+        advanceTimeBy(30_001)
+        assertEquals(DockUiState.IdleNight(null, acOff = false), n.runner.ui.value)
+    }
+
+    @Test
+    fun anAcRequestWithOnlyAFanSaysSetupIsNeeded() = runTest {
+        val r = Rig(
+            this, LocalTime.of(15, 0),
+            FakeListener(ListenResult.Heard("ac chalao", ByteArray(0)), ListenResult.Heard("ac chaubis pe", ByteArray(0))),
+            home = Home(ac = null, fan = AtombergFan),
+        )
+        assertTrue(r.runner.ui.value is DockUiState.IdleDay, "a fan is set up: the dock is ready")
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(VoiceLines.v22(), r.voice.said.last())
+        r.runner.submit(ActionRequest.Tap)
+        r.done(2)
+        assertEquals(VoiceLines.v22(), r.voice.said.last(), "a temperature for an AC that isn't set up")
+        assertTrue(r.port.sent.isEmpty())
+        assertTrue(DockUiState.SetupNeeded() in r.states, "${r.states}")
+        assertTrue(r.trace.all { "\"path\":\"setup_needed\"" in it && "\"valid\":false" in it }, "${r.trace}")
+    }
+
+    @Test
+    fun theEveningOfferWithoutAnAcReadsBackOnlyWhatIsSent() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30), FakeListener(ListenResult.Silence), home = Home(ac = null, fan = AtombergFan))
+        r.yesAfterAsking(this)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        val readBack = r.voice.said[1]
+        assertEquals(listOf(Clip.Phrase("pankha"), Clip.Num(2), Clip.Phrase("haan_ho_to_button")), readBack, "Pankha 2. Haan ho to button phir dabaiye.")
+        assertFalse(Clip.Phrase("sone_wala_ac_lagaun") in readBack)
+        assertEquals(listOf(AtombergFan.speed(2)), r.port.sent)
+    }
+
+    /** The AC's notes (V26, V27) go with its steps: no "off-time left out" for an AC that isn't there. */
+    @Test
+    fun theOfferWithoutAnAcDropsTheAcsNotes() = runTest {
+        val r = Rig(this, LocalTime.of(3, 45), FakeListener(ListenResult.Silence), home = Home(ac = null, fan = AtombergFan))
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(listOf(Clip.Phrase("pankha"), Clip.Num(2), Clip.Phrase("haan_ho_to_button")), r.voice.said[1])
+        assertTrue(r.port.sent.isEmpty(), "no yes")
+    }
+
+    @Test
+    fun refreshIdleShowsANewlySetUpAcAtOnce() = runTest {
+        val r = Rig(this, LocalTime.of(15, 0), home = Home(null))
+        assertEquals(DockUiState.SetupNeeded(), r.runner.ui.value)
+        r.home = Home(ac = lg)
+        r.runner.refreshIdle()
+        assertEquals(DockUiState.IdleDay(null), r.runner.ui.value, "no wait for the minute tick")
+    }
+
+    /** A refresh past 22:00 shows the night clock in the night palette, as the minute tick would. */
+    @Test
+    fun refreshIdleFollowsTheNightToo() = runTest {
+        val r = Rig(this, LocalTime.of(21, 59, 50))
+        runCurrent()
+        assertFalse(r.runner.nightNow.value)
+        advanceTimeBy(20_000)
+        r.runner.refreshIdle()
+        assertEquals(DockUiState.IdleNight(null, acOff = false), r.runner.ui.value)
+        assertTrue(r.runner.nightNow.value, "the night clock in the night palette and brightness")
+    }
+
+    /**
+     * D9: only the parent's own AC request gets V22. Pakka's own offer for an AC that isn't set up (after silence, or
+     * words it didn't understand) says what the dock can do instead, as before, and the dock stays ready.
+     */
+    @Test
+    fun theOfferForAnAcThatIsNotSetUpIsNotSentToSetup() = runTest {
+        val r = Rig(
+            this, LocalTime.of(15, 0),
+            FakeListener(ListenResult.Silence, ListenResult.Heard("कल", ByteArray(0))),
+            home = Home(ac = null, fan = AtombergFan),
+        )
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(listOf(Clip.Phrase("help_scope")), r.voice.said.last(), "${r.voice.said}")
+        r.runner.submit(ActionRequest.Tap)
+        r.done(2)
+        assertEquals(listOf(VoiceLines.v05(), listOf(Clip.Phrase("help_scope"))), r.voice.said.takeLast(2))
+        assertFalse(DockUiState.SetupNeeded() in r.states, "${r.states}")
+        assertTrue(r.port.sent.isEmpty())
+        assertTrue(r.trace.none { "\"path\":\"setup_needed\"" in it }, "${r.trace}")
+    }
+
+    /**
+     * When the offer had to leave a device out and still sends more than the AC, the read-back names what is really
+     * sent, not V02's "Sone wala AC lagaun?". With nothing left out, V02 stays.
+     */
+    @Test
+    fun theEveningOfferWithAnAcAndAFanReadsBackTheFanToo() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30), FakeListener(ListenResult.Silence), home = Home(ac = lg, fan = AtombergFan))
+        r.yesAfterAsking(this)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        val readBack = r.voice.said[1]
+        assertFalse(Clip.Phrase("sone_wala_ac_lagaun") in readBack, "$readBack")
+        assertTrue(readBack.containsAll(listOf(Clip.Phrase("pankha"), Clip.Num(2))), "$readBack")
+        assertEquals(Clip.Phrase("haan_ho_to_button"), readBack.last())
+        assertEquals(listOf(AtombergFan.speed(2), comfortFrame), r.port.sent.take(2))
+
+        val full = Rig(this, LocalTime.of(21, 30), FakeListener(ListenResult.Silence), home = withTvAndFan)
+        full.runner.submit(ActionRequest.Tap)
+        full.done(1)
+        assertEquals(Clip.Phrase("sone_wala_ac_lagaun"), full.voice.said[1].first(), "nothing left out: the routine's question")
+    }
+
+    // ---- D12: the receipt line shows for 10 s after a result ----------------------------------------------------
+
+    /** Each change of the receipt line: when it came, and whether the line is shown. */
+    private fun TestScope.receiptLog(r: Rig): List<Pair<Long, Boolean>> {
+        val seen = mutableListOf<Pair<Long, Boolean>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            r.runner.receipt.collect { v -> if (v != null) seen += testScheduler.currentTime to v.shown }
+        }
+        return seen
+    }
+
+    @Test
+    fun theReceiptShowsForTenSecondsThenGoesWhileTheResultStays() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30))
+        r.yesAfterAsking(this)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertTrue(r.runner.receipt.value!!.shown, "shown with the result")
+        advanceTimeBy(10_000)
+        assertFalse(r.runner.receipt.value!!.shown, "gone 10 s after the result")
+        assertEquals(DockUiState.Acknowledged(26), r.runner.ui.value, "the result itself stays")
+        assertEquals(DockPhase.RESULT, r.runner.phase.value)
+        advanceTimeBy(20_000)
+        assertEquals(DockPhase.IDLE, r.runner.phase.value)
+        assertTrue(r.runner.ui.value is DockUiState.IdleDay, "${r.runner.ui.value}")
+    }
+
+    @Test
+    fun aNewResultShowsItsReceiptAgain() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30), listener = FakeListener(*Array(2) { ListenResult.Heard("सो रहा हूँ", ByteArray(0)) }))
+        val seen = receiptLog(r)
+        r.yesAfterAsking(this)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        advanceTimeBy(10_000)
+        assertFalse(r.runner.receipt.value!!.shown)
+        r.yesAfterAsking(this)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(2)
+        assertTrue(r.runner.receipt.value!!.shown, "the second result shows its own receipt")
+        advanceTimeBy(10_000)
+        assertEquals(listOf(true, false, true, false), seen.map { it.second }, "$seen")
+        assertEquals(10_000L, seen[1].first - seen[0].first)
+        assertEquals(10_000L, seen[3].first - seen[2].first, "hidden 10 s after the second result")
+    }
+
+    @Test
+    fun aNewReceiptIsNotHiddenByAnOldFade() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30))
+        r.yesAfterAsking(this)
+        r.runner.submit(ActionRequest.Tap)
+        r.runner.phase.first { it == DockPhase.RESULT }
+        val a = testScheduler.currentTime
+        r.done(1)
+        delay(a + 5_000 - testScheduler.currentTime)
+        r.runner.submit(ActionRequest.Restore(RestoreAction.LogOnly(RestoreAction.LogOnly.Why.RESTARTED_BY_ITSELF), micMs = 130_000))
+        r.done(2)
+        delay(a + 12_000 - testScheduler.currentTime)
+        val receipt = assertNotNull(r.runner.receipt.value)
+        assertEquals(130L, receipt.micSeconds, "the restore window's receipt")
+        assertTrue(receipt.shown, "the first result's fade must not hide the restore's receipt")
+    }
+
+    /**
+     * A restore step that changes nothing on screen leaves the result's hold alone: the dock still goes idle 30 s after
+     * the result, and the receipt line goes with it (idle draws no receipt).
+     */
+    @Test
+    fun aRestoreDuringAResultLetsTheResultEndOnTime() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30))
+        r.yesAfterAsking(this)
+        r.runner.submit(ActionRequest.Tap)
+        r.runner.phase.first { it == DockPhase.RESULT }
+        val a = testScheduler.currentTime
+        r.done(1)
+        delay(a + 5_000 - testScheduler.currentTime)
+        r.runner.submit(ActionRequest.Restore(RestoreAction.LogOnly(RestoreAction.LogOnly.Why.RESTARTED_BY_ITSELF), micMs = 130_000))
+        r.done(2)
+        delay(a + 30_001 - testScheduler.currentTime)
+        assertEquals(DockPhase.IDLE, r.runner.phase.value)
+        assertTrue(r.runner.ui.value is DockUiState.IdleDay, "${r.runner.ui.value}")
+    }
+
+    /** D2's yes window runs on the monotonic clock: a wall-clock step back while the dock asks can't refuse a yes. */
+    @Test
+    fun aWallClockStepBackDoesNotRefuseTheYes() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30))
+        launch {
+            r.runner.phase.first { it == DockPhase.ASKING }
+            r.skewMs = -2_000
+            delay(500)
+            r.runner.taps.emit(TapAction.YES)
+        }
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(listOf(comfortFrame), r.port.sent, "${r.voice.said}")
     }
 
     @Test

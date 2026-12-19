@@ -188,7 +188,8 @@ class DockActivity : ComponentActivity() {
                 var galleryOpen by remember { mutableStateOf(gallery) }
                 var traces by remember { mutableStateOf(emptyList<String>()) }
                 var info by remember { mutableStateOf(debugInfo()) }
-                val refresh = { traces = container.traceFile.recent(); info = debugInfo() }
+                // D9: the idle dock shows pairing or device changes as soon as a screen closes.
+                val refresh = { traces = container.traceFile.recent(); info = debugInfo(); container.runner.refreshIdle() }
                 when {
                     galleryOpen -> Box {
                         StatesGallery()

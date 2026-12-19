@@ -3,6 +3,7 @@ package app.pakka.ui.dock
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -31,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -81,8 +83,9 @@ fun BedsideDock(
     notice: String?,
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val portrait = maxHeight >= maxWidth
-    // The idle clock moves a little every minute, so nothing burns into an OLED panel left on all day.
-    val (sx, sy) = if (view.clock == ClockSize.LARGE) burnInStep(nowMs / 60_000) else 0 to 0
+    // The idle clock, and the setup screen that can stand in for it all day, move a little every minute, so nothing
+    // burns into an OLED panel left on all day.
+    val (sx, sy) = if (view.burnIn) burnInStep(nowMs / 60_000) else 0 to 0
     Column(Modifier.fillMaxSize().offset(mm(BURN_IN_STEP_MM) * sx, mm(BURN_IN_STEP_MM) * sy), horizontalAlignment = Alignment.CenterHorizontally) {
         if (demoAc != null) DemoPill(demoAc, demoLabel, p, inline = !portrait)
         if (notice != null) Words(notice, 4f, p.muted)
@@ -120,6 +123,7 @@ private fun Portrait(v: BedsideView, nowMs: Long, zone: ZoneId, p: BedsidePalett
             // The centre, its chips, "Haan" and its line stay together in the middle of what is left.
             Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 HeroBox(v, p, Modifier.weight(1f, fill = false).fillMaxWidth())
+                v.words?.let { LiveWords(it, p, wMm) }
                 ChipsBelow(v, p)
                 YesAndCaption(v, p)
             }
@@ -166,7 +170,8 @@ private fun Landscape(v: BedsideView, nowMs: Long, zone: ZoneId, p: BedsidePalet
                     Caption(v, p)
                 } else {
                     HeroBox(v, p, Modifier.weight(1f, fill = false).fillMaxWidth())
-                    if (!v.yes && !wordsLeft) Caption(v, p)
+                    val words = v.words
+                    if (words != null) LiveWords(words, p, colW) else if (!v.yes && !wordsLeft) Caption(v, p)
                 }
             }
         }
@@ -233,7 +238,7 @@ private fun YesAndCaption(v: BedsideView, p: BedsidePalette) {
     Caption(v, p)
 }
 
-/** The one line under the centre. Idle words are quiet; every other line is in full text colour (UI-UX §6). */
+/** The one line under the centre. Idle words are quiet; every other line is in its tone's colour (UI-UX §6, D-32). */
 @Composable
 private fun Caption(v: BedsideView, p: BedsidePalette) {
     val text = v.caption ?: return
@@ -242,7 +247,20 @@ private fun Caption(v: BedsideView, p: BedsidePalette) {
     Words(text, if (v.tone == Tone.SUCCESS) 9f else CAPTION_MM, color)
 }
 
+/**
+ * D3: the parent's own words as the recogniser hears them, in Latin script, on one line under the button. Plain text
+ * semantics and no live region: TalkBack reading them aloud would be heard by the open mic. Not a result, so the
+ * text colour (dim red at night).
+ */
+@Composable
+private fun LiveWords(text: String, p: BedsidePalette, wMm: Float) {
+    val (line, sizeMm) = BedsideSizes.liveLine(text, wMm)
+    Spacer(Modifier.height(mm(3f)))
+    BasicText(line, style = mmText(sizeMm, p.text, FontWeight.SemiBold).copy(textAlign = TextAlign.Center), maxLines = 1, softWrap = false)
+}
+
 private fun toneColor(t: Tone, p: BedsidePalette) = when (t) {
+    Tone.RESULT -> p.result
     Tone.SUCCESS -> p.success
     Tone.FAULT -> p.fault
     Tone.NORMAL -> p.text
@@ -317,15 +335,15 @@ private fun describe(h: Hero.Value, text: String?): String =
 private fun YesPill(p: BedsidePalette, modifier: Modifier = Modifier) {
     Row(
         modifier
-            .background(p.success, RoundedCornerShape(percent = 50))
+            .background(p.yes, RoundedCornerShape(percent = 50))
             .padding(horizontal = mm(7f), vertical = mm(BedsideSizes.YES_PAD_Y_MM))
             .clearAndSetSemantics { contentDescription = BedsideCopy.YES },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(mm(2f)),
     ) {
         // The press ring (a press means yes), not a tick: a tick is for a display reading only.
-        Canvas(Modifier.size(mm(6f))) { drawState(StateGlyph.BUTTON_RING, p.onSuccess) }
-        BasicText(BedsideCopy.YES, style = mmText(BedsideSizes.YES_TEXT_MM, p.onSuccess, FontWeight.SemiBold))
+        Canvas(Modifier.size(mm(6f))) { drawState(StateGlyph.BUTTON_RING, p.onYes) }
+        BasicText(BedsideCopy.YES, style = mmText(BedsideSizes.YES_TEXT_MM, p.onYes, FontWeight.SemiBold))
     }
 }
 
@@ -376,13 +394,17 @@ private fun ChipView(c: Chip, p: BedsidePalette) {
     }
 }
 
-/** What one action used, as one quiet line at the bottom: mic seconds, frames read then deleted, network sends. */
+/**
+ * What one action used, as one quiet line at the bottom: mic seconds, frames read then deleted, network sends. About
+ * 10 s after the result it fades out (D12, UI-UX §3.5 "reveal") but keeps its room, so the value above never moves.
+ */
 @Composable
 private fun ReceiptFooter(r: ReceiptView, color: Color) {
     val icon = mm(4.2f)
     val style = mmText(4.2f, color)
+    val alpha by animateFloatAsState(if (r.shown) 1f else 0f, tween(180), label = "receipt")
     Row(
-        Modifier.padding(top = mm(2f)).clearAndSetSemantics { contentDescription = r.label },
+        Modifier.padding(top = mm(2f)).alpha(alpha).clearAndSetSemantics { if (r.shown) contentDescription = r.label },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(mm(1.5f)),
     ) {

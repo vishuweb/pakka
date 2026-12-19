@@ -42,15 +42,27 @@ class TapTest {
         assertEquals(false, ConfirmWindow(1_000).answer(7_001, 7_001))   // too late
     }
 
-    @Test fun `a tap during the read-back itself is a yes`() =
-        assertEquals(true, ConfirmWindow(10_000).answer(8_000, 9_000))
+    /** D2: the window opens when the read-back ends; a stamp from before that is never a yes. */
+    @Test fun `a tap from before the window opened is not a yes`() {
+        assertNull(ConfirmWindow(10_000).answer(8_000, 9_000))
+        assertEquals(false, ConfirmWindow(10_000).answer(8_000, 16_001))
+    }
+
+    /** D2: FR-IN-2's gate still counts from the last accepted tap; a yes also needs 1.5 s since any tap, even an ignored one. */
+    @Test fun `a yes needs 1_5 s since the last tap of any kind`() {
+        val g = TapGate()
+        assertTrue(g.accept(0))
+        assertFalse(g.accept(1_000))
+        assertFalse(g.accept(2_000, yes = true))   // 1 s after the ignored tap
+        assertTrue(g.accept(3_600, yes = true))
+    }
 
     @Test fun `tap meaning follows the dock phase`() {
         assertEquals(TapAction.START_LISTEN, TapMeaning.of(DockPhase.IDLE))
         assertEquals(TapAction.START_LISTEN, TapMeaning.of(DockPhase.RESULT))
         assertEquals(TapAction.END_SPEECH, TapMeaning.of(DockPhase.LISTENING))
         assertEquals(TapAction.YES, TapMeaning.of(DockPhase.ASKING))
-        assertEquals(TapAction.YES, TapMeaning.of(DockPhase.READBACK))
+        assertEquals(TapAction.IGNORE, TapMeaning.of(DockPhase.READBACK))   // D2: while it is still being said
         assertEquals(TapAction.IGNORE, TapMeaning.of(DockPhase.SENDING))
         assertEquals(TapAction.IGNORE, TapMeaning.of(DockPhase.THINKING))
         assertEquals(TapAction.IGNORE, TapMeaning.of(DockPhase.SETUP_NEEDED))

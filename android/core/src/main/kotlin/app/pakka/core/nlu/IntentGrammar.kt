@@ -38,6 +38,22 @@ class IntentGrammar(
         for (e in Phrases.ORDINALS.values) add(e.deva)
     }.sorted()
 
+    /**
+     * Each recogniser word with its Latin word, for [latinLine] (D3): from every phrase whose two scripts have the same
+     * number of words (slots skipped), then numbers as digits and the ordinals. The first spelling wins, and phrase
+     * words come first, so "दो" is the "do" of "kar do", never 2 ("pankha do pe" reads "Pankha do pe").
+     */
+    private val latin: Map<String, String> = buildMap {
+        for ((_, e) in this@IntentGrammar.entries) {
+            val l = e.latin.split(' ').filter { it.isNotBlank() }
+            val d = e.deva.split(' ').filter { it.isNotBlank() }
+            if (l.size != d.size) continue
+            for (i in d.indices) if (!isSlot(d[i]) && !isSlot(l[i])) putIfAbsent(d[i], l[i])
+        }
+        for (n in 1..30) putIfAbsent(NumberWords.deva(n), "$n")
+        for (e in Phrases.ORDINALS.values) putIfAbsent(e.deva, e.latin)
+    }
+
     fun match(utterance: String): Understood {
         val tokens = normalise(utterance)
         if (tokens.isEmpty()) return Understood.NoMatch
@@ -50,6 +66,16 @@ class IntentGrammar(
 
     /** Devanagari words as written in the phrase table, for the recogniser's grammar (plan 2 A7 checks them against words.txt). */
     fun vocabulary(): List<String> = vocab
+
+    /**
+     * The recogniser's Devanagari words in Latin script, for the live line on the dock (D3): "एसी चौबीस कर दो" reads
+     * "AC 24 kar do". A word with no Latin form is dropped, so Devanagari is never shown; "ac" and "tv" are written AC
+     * and TV, and the line starts with a capital.
+     */
+    fun latinLine(deva: String): String = deva.split(' ')
+        .mapNotNull { latin[it] }
+        .joinToString(" ") { if (it == "ac" || it == "tv") it.uppercase(Locale.ROOT) else it }
+        .replaceFirstChar { it.uppercaseChar() }
 
     private fun matchTemplate(template: List<String>, tokens: List<String>): Map<String, Int>? {
         if (template.size != tokens.size) return null
