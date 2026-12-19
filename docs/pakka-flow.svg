@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 440" width="1000" height="440" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 460" width="1000" height="460" role="img" aria-labelledby="t d">
   <title id="t">How Pakka runs one command</title>
-  <desc id="d">The parent taps the bed button and says "So raha hoon". On-device AI plans the steps, reads the AC display first, and the IR blaster sends the commands. If the AC's beep, its display or the TV sound confirms the step, Pakka speaks the result and shows big digits. If not, it retries once; if it still fails, it alerts the child, only if the parent agreed, held till morning at night.</desc>
+  <desc id="d">The parent presses the bed button or the on-screen button and says "So raha hoon". Pakka plans the steps on the phone (TV off, fan 2, AC 26°, off at 4 am), reads the plan back, and sends nothing unless the parent presses again within 10 seconds. The IR blaster then sends to the AC, TV, set-top box and fan. If the AC's beep or display, or the TV's sound, confirms a step, Pakka says what it checked. A step that can't be checked (the fan, a channel, chup mode, or a TV whose sound didn't change) is reported as sent, with no retry and no alert. If the AC doesn't answer, Pakka retries once; if it still fails, it says so and alerts the child, only for alert types the parent said yes to, held till 6 am at night. Each result comes with a privacy receipt. AC, TV and fan control works offline; only alerts need data.</desc>
   <defs>
     <style>
       .bg { fill: #F8FAFC; stroke: #E2E8F0; }
@@ -9,22 +9,24 @@
       .ok { stroke: #16A34A; stroke-width: 2; }
       .warn { stroke: #D97706; stroke-width: 2; }
       .alert { stroke: #EA580C; stroke-width: 2; }
-      .title { font: 700 15px "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #0F172A; }
-      .sub { font: 400 12px "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #475569; }
-      .small { font: 400 11px "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #475569; }
-      .label { font: 600 11.5px "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-      .brand { font: 800 28px "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #0F172A; }
-      .tag { font: 400 14px "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #475569; }
-      .mono { font: 500 12px Consolas, "SF Mono", Menlo, monospace; fill: #0F172A; }
-      .step { font: 700 11px "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #FFFFFF; }
+      .muted { stroke: #64748B; stroke-width: 2; }
+      .title { font: 700 17px "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #0F172A; }
+      .sub { font: 400 14px "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #475569; }
+      .small { font: 400 13px "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #475569; }
+      .label { font: 600 13px "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .brand { font: 800 30px "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #0F172A; }
+      .tag { font: 400 15px "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #475569; }
+      .mono { font: 500 13px Consolas, "SF Mono", Menlo, monospace; fill: #0F172A; }
+      .step { font: 700 12px "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #FFFFFF; }
       .flow { fill: none; stroke-width: 2.5; stroke-dasharray: 7 6; animation: march 0.9s linear infinite; }
       .blue { stroke: #2563EB; }
       .green { stroke: #16A34A; }
       .amber { stroke: #D97706; }
       .orange { stroke: #EA580C; }
+      .slate { stroke: #64748B; }
       /* dashoffset decreasing from 13 to 0 moves the dashes towards the end of each path, i.e. in the arrow's direction */
       @keyframes march { from { stroke-dashoffset: 13; } to { stroke-dashoffset: 0; } }
-      .pulse { animation: pulse 2s ease-in-out infinite; transform-origin: 845px 245px; }
+      .pulse { animation: pulse 2s ease-in-out infinite; transform-origin: 869px 256px; }
       @keyframes pulse { 0%, 100% { opacity: 0.0; } 50% { opacity: 0.55; } }
       @media (prefers-reduced-motion: reduce) {
         .flow, .pulse { animation: none; }
@@ -43,24 +45,28 @@
     <marker id="ah-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M0,0 L10,5 L0,10 z" fill="#EA580C"/>
     </marker>
-    <path id="route" d="M109,83 L845,83 L845,245 L555,245"/>
+    <marker id="ah-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#64748B"/>
+    </marker>
+    <path id="route" d="M122,86 L869,86 L869,216 L534,216"/>
   </defs>
 
   <!-- card -->
-  <rect class="bg" x="1" y="1" width="998" height="438" rx="18"/>
+  <rect class="bg" x="1" y="1" width="998" height="458" rx="18"/>
 
   <!-- soft pulse behind the decision (hidden unless animated) -->
-  <polygon class="pulse" points="845,179 966,245 845,311 724,245" fill="#DBEAFE" stroke="none" opacity="0"/>
+  <polygon class="pulse" points="869,186 985,256 869,326 753,256" fill="#DBEAFE" stroke="none" opacity="0"/>
 
   <!-- arrows (drawn first so nodes sit on top) -->
-  <path class="flow blue" d="M194,83 L248,83" marker-end="url(#ah-blue)"/>
-  <path class="flow blue" d="M440,83 L494,83" marker-end="url(#ah-blue)"/>
-  <path class="flow blue" d="M710,83 L761,83" marker-end="url(#ah-blue)"/>
-  <path class="flow blue" d="M845,126 L845,183" marker-end="url(#ah-blue)"/>
-  <path class="flow green" d="M735,245 L672,245" marker-end="url(#ah-green)"/>
-  <path class="flow amber" d="M845,305 L845,348" marker-end="url(#ah-amber)"/>
-  <path class="flow amber" d="M920,380 C975,380 985,245 957,245" marker-end="url(#ah-amber)"/>
-  <path class="flow orange" d="M770,380 L692,380" marker-end="url(#ah-orange)"/>
+  <path class="flow blue" d="M220,86 L256,86" marker-end="url(#ah-blue)"/>
+  <path class="flow blue" d="M458,86 L494,86" marker-end="url(#ah-blue)"/>
+  <path class="flow blue" d="M724,86 L760,86" marker-end="url(#ah-blue)"/>
+  <path class="flow blue" d="M869,136 L869,190" marker-end="url(#ah-blue)"/>
+  <path class="flow green" d="M828,216 L686,216" marker-end="url(#ah-green)"/>
+  <path class="flow slate" d="M828,296 L686,296" marker-end="url(#ah-slate)"/>
+  <path class="flow amber" d="M869,320 L869,360" marker-end="url(#ah-amber)"/>
+  <path class="flow amber" d="M944,392 C994,392 994,256 977,256" marker-end="url(#ah-amber)"/>
+  <path class="flow orange" d="M794,392 L686,392" marker-end="url(#ah-orange)"/>
 
   <!-- signal travelling the confirmed path (passes beneath the boxes) -->
   <g class="dot">
@@ -73,65 +79,77 @@
   </g>
 
   <!-- arrow labels -->
-  <text class="label" x="704" y="236" text-anchor="middle" fill="#16A34A">yes</text>
-  <text class="label" x="855" y="331" fill="#D97706">no</text>
-  <text class="label" x="950" y="322" text-anchor="end" fill="#D97706">again</text>
-  <text class="label" x="731" y="370" text-anchor="middle" fill="#EA580C">still failing</text>
+  <text class="label" x="757" y="207" text-anchor="middle" fill="#16A34A">yes</text>
+  <text class="label" x="750" y="287" text-anchor="middle" fill="#64748B">no check</text>
+  <text class="label" x="860" y="346" text-anchor="end" fill="#D97706">AC: no answer</text>
+  <text class="label" x="974" y="342" text-anchor="end" fill="#D97706">again</text>
+  <text class="label" x="740" y="382" text-anchor="middle" fill="#EA580C">still failing</text>
 
-  <!-- 1 tap -->
-  <rect class="node hero" x="24" y="40" width="170" height="86" rx="12"/>
-  <circle cx="44" cy="60" r="10" fill="#2563EB"/><text class="step" x="44" y="64" text-anchor="middle">1</text>
-  <text class="title" x="109" y="84" text-anchor="middle">Tap bed button</text>
-  <text class="sub" x="109" y="104" text-anchor="middle">“So raha hoon”</text>
+  <!-- 1 press -->
+  <rect class="node hero" x="24" y="36" width="196" height="100" rx="12"/>
+  <circle cx="44" cy="56" r="10" fill="#2563EB"/><text class="step" x="44" y="60" text-anchor="middle">1</text>
+  <text class="title" x="122" y="84" text-anchor="middle">Press, then speak</text>
+  <text class="sub" x="122" y="105" text-anchor="middle">bed or on-screen button</text>
+  <text class="small" x="122" y="123" text-anchor="middle">“So raha hoon”</text>
 
   <!-- 2 plan -->
-  <rect class="node" x="250" y="40" width="190" height="86" rx="12"/>
-  <circle cx="270" cy="60" r="10" fill="#2563EB"/><text class="step" x="270" y="64" text-anchor="middle">2</text>
-  <text class="title" x="345" y="78" text-anchor="middle">On-device AI plans</text>
-  <text class="sub" x="345" y="98" text-anchor="middle">TV off · AC 26° · sleep</text>
-  <text class="sub" x="345" y="114" text-anchor="middle">off at 4 am</text>
+  <rect class="node" x="258" y="36" width="200" height="100" rx="12"/>
+  <circle cx="278" cy="56" r="10" fill="#2563EB"/><text class="step" x="278" y="60" text-anchor="middle">2</text>
+  <text class="title" x="358" y="84" text-anchor="middle">Plans on the phone</text>
+  <text class="sub" x="358" y="105" text-anchor="middle">TV off · fan 2 · AC 26°</text>
+  <text class="small" x="358" y="123" text-anchor="middle">off at 4 am</text>
 
-  <!-- 3 read display -->
-  <rect class="node" x="496" y="40" width="214" height="86" rx="12"/>
-  <circle cx="516" cy="60" r="10" fill="#2563EB"/><text class="step" x="516" y="64" text-anchor="middle">3</text>
-  <text class="title" x="603" y="84" text-anchor="middle">Reads AC display first</text>
-  <text class="sub" x="603" y="104" text-anchor="middle">won't fight the parent's remote</text>
+  <!-- 3 read-back and yes -->
+  <rect class="node" x="496" y="36" width="228" height="100" rx="12"/>
+  <circle cx="516" cy="56" r="10" fill="#2563EB"/><text class="step" x="516" y="60" text-anchor="middle">3</text>
+  <text class="title" x="610" y="84" text-anchor="middle">Reads it back</text>
+  <text class="sub" x="610" y="105" text-anchor="middle">sends only on a 2nd press</text>
+  <text class="small" x="610" y="123" text-anchor="middle">within 10 s · else nothing sent</text>
 
   <!-- 4 IR -->
-  <rect class="node" x="763" y="40" width="165" height="86" rx="12"/>
-  <circle cx="783" cy="60" r="10" fill="#2563EB"/><text class="step" x="783" y="64" text-anchor="middle">4</text>
-  <text class="title" x="845" y="84" text-anchor="middle">IR blaster sends</text>
-  <text class="sub" x="845" y="104" text-anchor="middle">AC · TV · set-top box</text>
+  <rect class="node" x="762" y="36" width="214" height="100" rx="12"/>
+  <circle cx="782" cy="56" r="10" fill="#2563EB"/><text class="step" x="782" y="60" text-anchor="middle">4</text>
+  <text class="title" x="869" y="84" text-anchor="middle">IR blaster sends</text>
+  <text class="sub" x="869" y="107" text-anchor="middle">AC · TV · set-top box · fan</text>
 
   <!-- decision -->
-  <polygon class="node hero" points="845,185 955,245 845,305 735,245"/>
-  <text class="title" x="845" y="242" text-anchor="middle">Confirmed?</text>
-  <text class="small" x="845" y="261" text-anchor="middle">beep · display · TV sound</text>
+  <polygon class="node hero" points="869,192 975,256 869,320 763,256"/>
+  <text class="title" x="869" y="251" text-anchor="middle">Checked?</text>
+  <text class="small" x="869" y="270" text-anchor="middle">AC: beep or display</text>
+  <text class="small" x="869" y="286" text-anchor="middle">TV: its sound</text>
 
-  <!-- yes: speak -->
-  <rect class="node ok" x="440" y="205" width="230" height="80" rx="12"/>
-  <rect x="440" y="205" width="230" height="80" rx="12" fill="none" stroke="#16A34A" stroke-width="6" opacity="0">
+  <!-- yes: say what was checked -->
+  <rect class="node ok" x="384" y="180" width="300" height="72" rx="12"/>
+  <rect x="384" y="180" width="300" height="72" rx="12" fill="none" stroke="#16A34A" stroke-width="6" opacity="0">
     <animate attributeName="opacity" dur="6s" repeatCount="indefinite" values="0;0;0.45;0" keyTimes="0;0.88;0.95;1"/>
   </rect>
-  <text class="title" x="555" y="239" text-anchor="middle">Speaks + big digits</text>
-  <text class="sub" x="555" y="260" text-anchor="middle">“26 kar diya, 4 baje band hoga”</text>
+  <text class="title" x="534" y="204" text-anchor="middle">Says what it checked</text>
+  <text class="small" x="534" y="225" text-anchor="middle">display: “AC pe 26 hai, pakka”</text>
+  <text class="small" x="534" y="243" text-anchor="middle">beep: “AC ne beep kiya, 26 bheja hai”</text>
 
-  <!-- no: retry -->
-  <rect class="node warn" x="770" y="350" width="150" height="60" rx="12"/>
-  <text class="title" x="845" y="376" text-anchor="middle">Retry once</text>
-  <text class="small" x="845" y="394" text-anchor="middle">re-sends, checks again</text>
+  <!-- nothing to check: sent -->
+  <rect class="node muted" x="384" y="262" width="300" height="72" rx="12"/>
+  <text class="title" x="534" y="286" text-anchor="middle">Sent, not checked</text>
+  <text class="small" x="534" y="307" text-anchor="middle">“Bheja hai” · no retry, no alert</text>
+  <text class="small" x="534" y="325" text-anchor="middle">fan, channel, chup, TV sound unchanged</text>
 
-  <!-- still failing: alert -->
-  <rect class="node alert" x="400" y="345" width="290" height="70" rx="12"/>
-  <text class="title" x="545" y="370" text-anchor="middle">Alert to child</text>
-  <text class="small" x="545" y="388" text-anchor="middle">only if the parent agreed</text>
-  <text class="small" x="545" y="403" text-anchor="middle">held till morning at night</text>
+  <!-- AC no answer: retry -->
+  <rect class="node warn" x="794" y="362" width="150" height="60" rx="12"/>
+  <text class="title" x="869" y="388" text-anchor="middle">Retry once</text>
+  <text class="small" x="869" y="406" text-anchor="middle">re-sends, checks again</text>
+
+  <!-- still failing: say so, alert -->
+  <rect class="node alert" x="384" y="350" width="300" height="84" rx="12"/>
+  <text class="title" x="534" y="376" text-anchor="middle">Says so + alerts the child</text>
+  <text class="small" x="534" y="397" text-anchor="middle">only alert types the parent said yes to</text>
+  <text class="small" x="534" y="415" text-anchor="middle">held till 6 am at night</text>
 
   <!-- brand + privacy receipt -->
-  <text class="brand" x="24" y="226">Pakka</text>
-  <text class="tag" x="24" y="250">one command, confirmed</text>
-  <text class="tag" x="24" y="270">offline · on the phone</text>
-  <rect x="24" y="345" width="346" height="70" rx="12" fill="#EEF2FF" stroke="#C7D2FE"/>
-  <text class="label" x="40" y="370" fill="#4338CA">PRIVACY RECEIPT · after every command</text>
-  <text class="mono" x="40" y="396">mic 4 s · 1 frame deleted · nothing sent</text>
+  <text class="brand" x="24" y="214">Pakka</text>
+  <text class="tag" x="24" y="242">checks each AC command</text>
+  <text class="tag" x="24" y="268">AC, TV and fan control works</text>
+  <text class="tag" x="24" y="288">offline; only alerts need data</text>
+  <rect x="24" y="350" width="330" height="84" rx="12" fill="#EEF2FF" stroke="#C7D2FE"/>
+  <text class="label" x="40" y="380" fill="#4338CA">PRIVACY RECEIPT · with each result</text>
+  <text class="mono" x="40" y="408">mic 4 s · 1 frame deleted · nothing sent</text>
 </svg>
