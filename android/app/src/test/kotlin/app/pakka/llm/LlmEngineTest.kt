@@ -118,14 +118,24 @@ class LlmEngineTest {
         assertNull(e.lastStats()!!.audioMs)
     }
 
+    /** The realme took 7.8–9.7 s for a typed request (19 Dec), so the old 8 s limit cut off about half of them. */
     @Test
-    fun aSlowModelIsCancelledAfter8Seconds() = runTest {
-        val rt = FakeRuntime(BackendChoice.entries.toSet()) { _, _ -> delay(9_000); set24 }
+    fun anAnswerInTenSecondsGetsThrough() = runTest {
+        val rt = FakeRuntime(BackendChoice.entries.toSet()) { _, _ -> delay(9_700); set24 }
+        val e = engine(rt)
+        e.open("/m")
+        assertEquals(set24, e.planText("kamra bahut garam hai", "ac=unknown"))
+        assertEquals("ok", e.lastStats()!!.outcome)
+    }
+
+    @Test
+    fun aSlowModelIsCancelledAfter15Seconds() = runTest {
+        val rt = FakeRuntime(BackendChoice.entries.toSet()) { _, _ -> delay(16_000); set24 }
         val e = engine(rt)
         e.open("/m")
         val t0 = testScheduler.currentTime
         assertNull(e.planText("thoda thanda", "ac=unknown"))
-        assertEquals(8_000L, testScheduler.currentTime - t0)
+        assertEquals(15_000L, testScheduler.currentTime - t0)
         assertEquals(1, rt.model!!.cancelled)
         assertEquals("timeout", e.lastStats()!!.outcome)
     }

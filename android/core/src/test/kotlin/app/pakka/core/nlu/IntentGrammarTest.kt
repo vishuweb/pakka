@@ -24,6 +24,36 @@ class IntentGrammarTest {
         assertEquals(CommandIntent.AC_SET_TEMP, matched("AC chabbis pe").intent)
     }
 
+    /** People say "kar do" more than "karo": "AC 22 kar do" went to the slow model on the realme (19 Dec). */
+    @Test fun `kar do and other do forms match like karo`() {
+        assertEquals(mapOf("temp" to 22), matched("AC 22 kar do").slots)
+        assertEquals(mapOf("temp" to 22), matched("एसी बाईस कर दो").slots)
+        assertEquals(CommandIntent.AC_SET_TEMP, matched("ac chaubis pe kar do").intent)
+        assertEquals(mapOf("temp" to 24), matched("24 degree kar do").slots)
+        mapOf(
+            "ac on kar do" to CommandIntent.AC_ON,
+            "ac off kar do" to CommandIntent.AC_OFF,
+            "thoda thanda kar do" to CommandIntent.AC_COOLER,
+            "thanda kar do" to CommandIntent.AC_COOLER,
+            "garam kar do" to CommandIntent.AC_WARMER,
+            "sleep mode laga do" to CommandIntent.AC_SLEEP_ON,
+            "sone wala ac laga do" to CommandIntent.ROUTINE_SLEEP,
+            "4 baje band kar do" to CommandIntent.AC_OFF_AT,
+            "2 ghante baad band kar do" to CommandIntent.AC_OFF_AT,
+            "pankha 3 kar do" to CommandIntent.FAN_SPEED,
+            "pankha band kar do" to CommandIntent.FAN_OFF,
+            "pankha chala do" to CommandIntent.FAN_ON,
+            "tv band kar do" to CommandIntent.TV_OFF,
+            "tv chala do" to CommandIntent.TV_ON,
+            "awaaz badha do" to CommandIntent.TV_VOL_UP,
+            "awaaz kam kar do" to CommandIntent.TV_VOL_DOWN,
+            "doosra channel laga do" to CommandIntent.TV_FAV,
+            "tv theek kar do" to CommandIntent.TV_FIX,
+        ).forEach { (u, intent) -> assertEquals(intent, matched(u).intent, u) }
+        // "mat karo" (no) has no "kar do" form: "mat kar do" stays a no-match rather than a guess.
+        assertEquals(Understood.NoMatch, grammar.match("mat kar do"))
+    }
+
     @Test fun `fan level`() = assertEquals(mapOf("level" to 2), matched("pankha do pe").slots)
 
     @Test fun `fan level above 5 is not a fan command`() = assertEquals(Understood.NoMatch, grammar.match("pankha saat pe"))
