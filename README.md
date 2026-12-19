@@ -6,7 +6,7 @@
 > ### 📄 [View the pitch deck (PDF) →](docs/Pakka-pitch-deck.pdf)
 > 13 slides: the problem, how Pakka works, pairing without an IR receiver, business and the prototype plan.
 
-> The parent taps a bedside button and says *"So raha hoon"*. A phone docked facing the AC turns the TV off, sets the fan to 2, and sets the AC to 26 °C, sleep mode, off at 4 am. Then it **listens for that AC's own beep, or reads its display when it is lit,** to confirm the AC received the command, and checks the TV by sound. If something didn't work, it retries. It alerts the child in another city only if it still can't fix the problem and the parent has agreed to alerts.
+> The parent taps a bedside button and says *"So raha hoon"*. A phone docked facing the AC turns the TV off, sets the fan to 2, and sets the AC to 26 °C and has it switched off at 4 am. Then it **listens for that AC's own beep, or reads its display when it is lit,** to confirm the AC received the command, and checks the TV by sound. If something didn't work, it retries. It alerts the child in another city only if it still can't fix the problem and the parent has agreed to alerts.
 
 ---
 
@@ -88,10 +88,10 @@
 
 | Problem | What happens today | What Pakka changes |
 |---|---|---|
-| Menus and symbols | AC on full all night, or off in the heat | One phrase sets temperature, sleep mode and off-timer |
+| Menus and symbols | AC on full all night, or off in the heat | One phrase sets the temperature and the off-time (AC sleep mode is planned) |
 | Heat risk when alone | A missed command goes unnoticed | Every AC command is checked by beep or display, and retried |
 | Power cuts | AC stays off, or the timer is lost | Waits, restores the setting and timer, and confirms |
-| TV and set-top box | Wrong input or mute, then a phone call | *"TV theek karo"* fixes power, input, mute and the set-top box |
+| TV and set-top box | Wrong input or mute, then a phone call | *"TV theek karo"* turns the TV on and ends mute, checked by sound |
 | Smart hubs | Wi-Fi, a hub, apps, no confirmation, broken by the old remote | Control works offline with no hub or Wi-Fi (an old IR phone, a stand and a bed button); only alerts need data. The old remote keeps working |
 | Voice assistants | Corrections spiral, open-ended talk | A button, a short phrase, read-back, and a second tap for "yes" |
 | The child as help desk | Worry and repeated calls | Alerts only for failures the parent has agreed to share |
@@ -111,20 +111,20 @@
 
 - **The parent never touches the phone.** Pakka is used through a big bedside button and voice only. There's no app, menu or screen to navigate.
 - **One tap, then speak.** Saying words is optional: if the parent doesn't speak within 4 seconds, Pakka asks *"Sone wala AC lagaun?"*, and a second tap means yes. This helps stroke survivors, people who take their dentures out at night, and any time speech recognition fails.
-- **The old remote still works.** Before changing the AC, Pakka reads its display when it is lit, instead of assuming what the AC is set to. If it can't read the display, it asks. AC remotes resend every setting at once, so Pakka keeps the temperature and mode it reads, changes what was asked, and uses the values from setup for settings the display doesn't show (such as swing).
+- **The old remote still works.** At the final, Pakka reads the AC's display before changing it, instead of assuming what the AC is set to, and asks if it can't read it. This build plans from the last setting it confirmed and reads the display only after sending. AC remotes resend every setting at once, so Pakka keeps the temperature and mode it knows, changes what was asked, and uses the values from setup for settings the display doesn't show (such as swing).
 - **A beep isn't proof, and not every beep means "OK".** ACs use different beep patterns. On LG units, five beeps mean the function isn't supported, and GE documents two beeps for a failed button press. Pakka learns this AC's "OK" beep during setup, treats a different pattern as a failure, checks the display as well, and retries if they don't agree.
 - **Power-cut recovery.** The docked phone notices when its charger loses power. When power returns:
   - If the AC has auto-restart, Pakka hears its restart beep and doesn't resend anything.
-  - If it doesn't (some ACs don't switch back on by themselves), Pakka waits about 5 minutes so the compressor isn't restarted too soon. Then it restores the last setting and sleep timer, and confirms by beep. The camera is never used without a tap.
+  - If it doesn't (some ACs don't switch back on by themselves), Pakka waits about 5 minutes so the compressor isn't restarted too soon. Then it restores the last setting and the off-time, and confirms by beep. The camera is never used without a tap.
   - At night this happens silently, because the parent approved it during setup.
-- **TV and set-top box.** TV off at bedtime, volume, and 5 favourite channels chosen at setup, all checked by sound. *"TV theek karo"* runs a rescue: TV power, the right input, unmute, and set-top box power. Pakka never mutes the TV in order to speak.
-- **BLDC ceiling fans.** Most BLDC fans are controlled only by remote, not by a wall regulator, and they are a fast-growing share of fans sold in India. Pakka sends their IR codes (Atomberg uses the NEC protocol), so *"pankha 2 pe"* and the fan's sleep and timer modes are one phrase away. Pakka confirms a fan command only where the fan beeps. Otherwise it reports the command as sent, not as done.
+- **TV and set-top box.** TV off at bedtime and the volume, checked by the TV's sound, and up to 5 favourite set-top box channels chosen at setup, reported as sent. *"TV theek karo"* runs a rescue: the TV on (only where it has a separate on code), then volume up, which also ends mute, checked by sound. Input and the set-top box aren't changed yet. Pakka never mutes the TV in order to speak.
+- **BLDC ceiling fans.** Most BLDC fans are controlled only by remote, not by a wall regulator, and they are a fast-growing share of fans sold in India. Pakka sends their IR codes (Atomberg uses the NEC protocol), so *"pankha 2 pe"* (speeds 1 to 5) and the fan on or off are one phrase away. Fan commands are reported as sent, not as done; confirming by the fan's beep comes later.
 - **Night mode, 10 pm to 6 am:**
   - Pakka speaks only when the parent taps the button.
   - It never asks the parent to get up.
   - It retries a failed step at most once.
   - It holds alerts to the child until morning.
-- **Privacy receipt.** Every command ends with a summary on the dock screen: *"mic 4 s · 1 frame deleted · nothing sent"*.
+- **Privacy receipt.** Every command ends with a summary on the dock screen: how long the mic was on, how many camera frames were read and deleted, and whether anything was sent.
 
 ## Why existing tools fall short
 
@@ -136,10 +136,10 @@ Problems that users and vendors report with today's IR remotes and hubs:
 | Using the AC's physical remote breaks sync, and the vendor's advice is to stop using the physical buttons | [Sensibo support](https://support.sensibo.com/troubleshooting/window-portable-ac-device-app-do-not-match), [Home Assistant forum](https://community.home-assistant.io/t/ac-current-state-when-manually-changed-using-original-remote/1423) | Keeps the old remote usable by re-reading the display before any change |
 | An AC beeps on a command but doesn't act on it | [Home Assistant forum (Daikin)](https://community.home-assistant.io/t/daikin-ac-atxc35b-ftxc35b-broadlink-rm4-smartir-bip-on-off-command-but-ac-doesnt-turn-off/1023258) | Checks the display as well as the beep, and retries |
 | Some ACs don't turn back on after a power cut, and restarting too soon can stress the compressor | [Mi support](https://www.mi.com/my/support/faq/details/KA-594357), [Cooling Insights](https://coolinginsights.com/problems/ac-not-starting-after-power-cut) | Waits, restores the last setting and timer, and confirms |
-| Sleep mode and the timer are among the most underused features in Indian homes | [Digit](https://www.digit.in/news/home-appliances/electricity-bill-too-high-before-blaming-your-ac-check-these-5-hidden-remote-settings-first.html) | One phrase sets both: *"So raha hoon"* |
+| Sleep mode and the timer are among the most underused features in Indian homes | [Digit](https://www.digit.in/news/home-appliances/electricity-bill-too-high-before-blaming-your-ac-check-these-5-hidden-remote-settings-first.html) | One phrase sets the temperature and the off-time: *"So raha hoon"* |
 | Smart IR hubs in India need 2.4 GHz Wi-Fi and a clear view of the AC | [Smart House Gears](https://smarthousegears.com/articles/how-to-make-ac-smart-india) | No Wi-Fi needed for control; setup checks the phone's position with a beep test |
 | Voice IR speakers (such as Xiaomi's Smart Speaker IR Control, ₹4,999–5,999) control an AC through Google Assistant and the Mi Home app. That needs Wi-Fi, a Google account and app setup, and nothing confirms the AC received the command | [GSMArena review](https://www.gsmarena.com/xiaomi_smart_speaker_ir_control_review-news-55557.php), [Mi India](https://mi.com/in/xiaomi-smart-speaker-ir-control) | Control works offline with no hub or Wi-Fi (only alerts need data), and checks every AC command by its beep or display |
-| Through Google Home, a Tuya IR AC can show up as an on/off-only device with no temperature control, and generic IR blasters may only switch an Atomberg fan on and off | [Home Assistant forum](https://community.home-assistant.io/t/how-to-control-dumb-ac-air-conditioner-and-fans-via-tuya-ir-rf-remote-from-ha/597119), [user report](https://groups.google.com/g/tachopbeltton/c/hNhCF5Ay614) | Sends the full AC state and the fan's full code set |
+| Through Google Home, a Tuya IR AC can show up as an on/off-only device with no temperature control, and generic IR blasters may only switch an Atomberg fan on and off | [Home Assistant forum](https://community.home-assistant.io/t/how-to-control-dumb-ac-air-conditioner-and-fans-via-tuya-ir-rf-remote-from-ha/597119), [user report](https://groups.google.com/g/tachopbeltton/c/hNhCF5Ay614) | Sends the full AC state, and the fan's speed and power codes |
 | AC "error" beeps sound like "OK" beeps to a simple detector: LG units beep five times for an unsupported function, and GE documents two beeps for a failed button press | [LG support](https://www.lg.com/levant_en/support/product-help/CT40005031-20153196112349), [GE Appliances](https://products.geappliances.com/appliance/gea-support-search-content?contentId=23876) | Learns this AC's own "OK" beep and treats other patterns as failures |
 
 ## Design choices backed by research
@@ -147,7 +147,7 @@ Problems that users and vendors report with today's IR remotes and hubs:
 | Finding | Source | Pakka's design |
 |---|---|---|
 | In a month-long in-home study, older adults' errors with voice assistants often escalated when they tried to correct them | [Mahmood et al., 2024](https://arxiv.org/abs/2403.02421) | No open-ended correction loop: Pakka reads its plan back, and a second tap means "yes" |
-| Elaborate feedback on what was executed lowered cognitive load in voice interfaces | [RIT thesis](https://repository.rit.edu/theses/12745) | Speaks what actually happened: *"26 kar diya, 4 baje band hoga"* |
+| Elaborate feedback on what was executed lowered cognitive load in voice interfaces | [RIT thesis](https://repository.rit.edu/theses/12745) | Speaks what actually happened: *"AC pe 26 hai, pakka. 4 baje band hoga"* when the display shows it, or *"AC ne beep kiya, 26 bheja hai"* when only the beep came back |
 | In 10 Indian cities, daily deaths among older people rose 14.7% during extreme heat, and those living alone often delay seeking help | [Down To Earth](https://www.downtoearth.org.in/climate-change/protecting-indias-geriatric-population-from-the-rising-heat-burden) | A cool night that actually happens, and power-cut recovery |
 | Most BLDC fans are remote-only, and BLDC fans are a fast-growing share of fans sold in India | [Bajaj Electricals](https://www.bajajelectricals.com/blogs/fans/best-bldc-ceiling-fan-india), [market estimate](https://www.multibagg.ai/market-pulse/articles/ipo/bldc-fans-market-share-fy2031-rhp-cmxcxa38p000xnxmjxp2k3ftp) | Fan control widens Pakka beyond the roughly 1 in 10 Indian homes that have an AC ([Business Today](https://www.businesstoday.in/india/story/only-1-in-10-indian-households-has-an-ac-why-indias-appliance-market-has-a-long-runway-557625-2026-09-24)) |
 
@@ -162,13 +162,13 @@ Phones can send IR but can't receive it, so a phone can't learn codes from a rem
 
 **Simulation** (40 equally likely code families, a noisy beep detector with missed and false beeps, and frame timings from IRremoteESP8266, with some frame lengths estimated). A "probe" is one IR burst of up to 2 seconds:
 
-| Method | Average probes | Average time | Wrong pairings |
-|---|---|---|---|
-| One code at a time (classic universal remote) | 23.6 | 31 s | 37.7% |
-| Groups of codes | 11.8 | 25 s | 1.0% |
-| **Timed sweep (beep timing) + probability model (Pakka)** | **5.6** | **~20 s** | **0.8%** |
+| Method | Average probes | Average time | Slowest 10% of runs | Wrong pairings |
+|---|---|---|---|---|
+| One code at a time (classic universal remote) | 31.5 | 41 s | 68 s | 0.8% |
+| Groups of codes | 11.8 | 25 s | 38 s | 1.0% |
+| **Timed sweep (beep timing) + probability model (Pakka)** | **5.6** | **~20 s** | **25 s** | **0.8%** |
 
-These are simulated figures. In the simulation, the timed sweep packs back-to-back frames into bursts of up to 2 seconds. Some phone IR drivers reject long patterns, so the prototype sends one code per `transmit()` call, which adds a few milliseconds of overhead per code. We will report the measured numbers.
+These are simulated figures. Every method uses the same stop rule (99% for one code, or 95% for "not supported") and runs until it stops, so all three end up about equally accurate. Pakka's gain is speed: about half the average time of trying one code at a time, and 25 s instead of 68 s for the slowest 10% of runs. Probe counts don't compare across rows, because in the simulation Pakka's first probe is the sweep, which sends all 40 simulated code families (the prototype has nine). An earlier version of this table showed 37.7% wrong pairings for one code at a time; that came from a 30-probe limit in the simulation, which often stopped before the right code was sent. In the simulation, the timed sweep packs back-to-back frames into bursts of up to 2 seconds. Some phone IR drivers reject long patterns, so the prototype sends one code per `transmit()` call, which adds a few milliseconds of overhead per code. We will report the measured numbers.
 
 **Prior art, stated honestly:**
 - One For All remotes have an auto-search mode in which the remote steps through codes while the user watches the AC.
@@ -179,7 +179,7 @@ These are simulated figures. In the simulation, the timed sweep packs back-to-ba
 
 Pakka's difference is that **a phone with no IR receiver senses the AC's response itself**, with no human watching, and uses the timing of the beep plus a calibrated probability model to decide.
 
-**Coverage:** Pakka starts with 38 kHz AC families in the open-source [IRremoteESP8266](https://github.com/crankyoldgit/IRremoteESP8266) library: LG, Samsung, Hitachi, Gree, Midea, and Daikin models on 38 kHz. Brands the library doesn't cover (for example Lloyd and Godrej) get "abhi supported nahi" rather than a wrong pairing.
+**Coverage:** the prototype sends nine 38 kHz AC protocols ported from the open-source [IRremoteESP8266](https://github.com/crankyoldgit/IRremoteESP8266) library: LG (two variants), Voltas (two variants), Daikin (280-bit), Coolix, Midea, Gree and Samsung. ACs whose power button is a toggle are left out for now, because Pakka never sends an AC a code that toggles its power. ACs whose protocol isn't among these nine should get "abhi supported nahi" rather than a wrong pairing: Pakka accepts a code only at 99% confidence, and says not supported at 95% confidence that none fits (designed this way, not yet tested on an unsupported AC).
 
 ## What the phone does
 
@@ -187,15 +187,15 @@ Pakka's difference is that **a phone with no IR receiver senses the AC's respons
 |---|---|
 | **IR blaster** | Sends the full AC state, plus TV, set-top box and fan commands |
 | **Microphone** | One tap to give a command; checks for this AC's own beep and for TV sound |
-| **Camera** | A few frames per tap (at most 4), counted on the receipt, cropped to the AC display area fixed at setup, read on the phone and then deleted |
-| **On-device AI** | Gemma 4 E2B through LiteRT-LM (text and vision on the GPU, audio on the CPU) handles free-form Hinglish. It can only call a few safe tools with fixed options, it reads its plan back before acting, and hard limits apply (18–30 °C). A small fixed-phrase recogniser runs on any IR phone |
+| **Camera** | On only from a tap until about 15 s after the command. Each frame is cropped to the AC display area fixed at setup, read on the phone and deleted at once; the receipt shows how many |
+| **On-device AI** | Gemma 4 E2B through LiteRT-LM handles free-form Hinglish on phones that report at least 7 GB of RAM. It hears the audio on the CPU. It tries the GPU first, then the CPU, then a text-only CPU mode in which spoken commands use the fixed phrases. Measured on a realme NARZO 70 Pro (MediaTek Dimensity 7050, 8 GB): the model loads on the GPU in 4–8 s (58 s for the initial load, which includes checking the file), and a typed request took 7.8–9.7 s, so 8 of 14 reached the 8 s limit Pakka had then; it now waits up to 15 s, while the dock shows that it is working. Past the limit Pakka sends nothing: it asks again, and for speech it offers the one-tap choice. Common commands such as "AC 22 kar do" don't need the model: the fixed phrases answer at once. In those runs it also chose a wrong setting 4 times in 11 (for example 29 °C for "kamra bahut garam hai"), which is why every plan is read back before anything is sent. The model is a separate download of about 2.5 GB, never inside the app. It can only call a few safe tools with fixed options, it reads its plan back before acting, and hard limits apply (18–30 °C). A small fixed-phrase recogniser runs on any IR phone. The prototype doesn't use Gemma's vision: Pakka's own 7-segment reader reads the AC display |
 | **Display** | A dock screen kept on with a black background, showing one large dim-amber number at a time |
 
 **AC, TV and fan control works offline; only alerts need data.** Pakka is not an emergency service: call 112.
 
 ## Privacy and consent
 
-- **The parent consents, not the child.** At setup Pakka explains itself in Hindi, and the parent repeats back in their own words what it does. If the parent can't do this, Pakka works as a talking remote only: no alerts, no camera, nothing sent anywhere.
+- **The parent consents, not the child.** At setup Pakka explains itself in Hindi, and the parent approves each alert type with their own tap. At the final, the parent also repeats back in their own words what it does. Without this consent, Pakka works as a talking remote only: no alerts and nothing sent anywhere.
 - **The parent approves every alert type.** The child's app shows fault alerts only, such as "AC not responding". It never shows voice, video, a history, or when the parent was last active.
 - **Camera:** used only after a tap. Before the first use, Pakka explains why it needs the camera and shows the parent the exact frame it captures. The camera never points at the TV or the bed. Placing the phone face-down ("chup" mode) turns off both the mic and the camera.
 - **No audio is stored**, and there is no always-on listening.
@@ -228,7 +228,7 @@ On the iQOO 16, Gemma 4 takes **the voice command and the display photo together
 ## Day-1 checks
 
 1. **Done:** third-party apps can use the IR blaster on vivo/iQOO phones. **Still to do:** log `getCarrierFrequencies()`, and find the longest IR pattern the phone accepts (from its kernel and driver, then one long frame on the borrowed AC).
-2. Measure Gemma 4 E2B audio and image latency on a Snapdragon phone.
+2. Measure Gemma 4 E2B load time and audio latency on a Snapdragon phone (image input is for the final).
 3. Set the OriginOS options so Pakka isn't killed in the background: autostart, background power use, recents lock.
 
 ## Team
