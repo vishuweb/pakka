@@ -1,5 +1,6 @@
 package app.pakka.settings
 
+import app.pakka.camera.DisplayCheck
 import java.time.LocalTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,18 +24,21 @@ class SettingsStatusTest {
         assertEquals("On for 2 kinds", SettingsStatus.alerts("Nani", 2))
     }
 
+    /** C2: the same three words as the Display check screen, including "Needs setting again". */
     @Test
     fun displayRowIsOffOrWhatTheDisplayShowed() {
-        assertEquals("Off", SettingsStatus.display(null, demo = false))
-        assertEquals("On (showed 26)", SettingsStatus.display(26, demo = false))
-        assertEquals("Not used in demo mode", SettingsStatus.display(26, demo = true))
+        assertEquals("Off", SettingsStatus.display(DisplayCheck.Off, demo = false))
+        assertEquals("On (showed 26)", SettingsStatus.display(DisplayCheck.On(26), demo = false))
+        assertEquals("Needs setting again", SettingsStatus.display(DisplayCheck.NeedsSetting, demo = false))
+        assertEquals("Not used in demo mode", SettingsStatus.display(DisplayCheck.On(26), demo = true))
     }
 
+    /** G7: the same words as the power-cut check's screen and the finish list (SetupCopy.powerCut). */
     @Test
     fun powerCutRowSaysWhetherRecoveryIsOn() {
-        assertEquals("Not done", SettingsStatus.powerCut(null))
-        assertEquals("Passed: recovery after a power cut is on", SettingsStatus.powerCut(true))
-        assertEquals("Didn't pass: recovery after a power cut is off", SettingsStatus.powerCut(false))
+        assertEquals("Not done yet: after a power cut, the phone does nothing on its own", SettingsStatus.powerCut(null))
+        assertEquals("Passed", SettingsStatus.powerCut(true))
+        assertEquals("Failed: after a power cut, the phone does nothing on its own", SettingsStatus.powerCut(false))
     }
 
     @Test
@@ -51,7 +55,8 @@ class SettingsStatusTest {
             SettingsStatus.ac("VOLTAS", false, false), SettingsStatus.ac("GREE", true, true), SettingsStatus.ac(null, false, true),
             SettingsStatus.ac(null, false, false),
             SettingsStatus.alerts(null, 0), SettingsStatus.alerts("Maa", 0), SettingsStatus.alerts("Maa", 1), SettingsStatus.alerts("Maa", 3),
-            SettingsStatus.display(null, false), SettingsStatus.display(26, false), SettingsStatus.display(null, true),
+            SettingsStatus.display(DisplayCheck.Off, false), SettingsStatus.display(DisplayCheck.On(26), false),
+            SettingsStatus.display(DisplayCheck.NeedsSetting, false), SettingsStatus.display(DisplayCheck.Off, true),
             SettingsStatus.powerCut(null), SettingsStatus.powerCut(true), SettingsStatus.powerCut(false),
             SettingsStatus.night(LocalTime.of(22, 0), LocalTime.of(6, 0)),
             SettingsCopy.TITLE, SettingsCopy.AC, SettingsCopy.ALERTS, SettingsCopy.DISPLAY, SettingsCopy.POWER_CUT, SettingsCopy.NIGHT,

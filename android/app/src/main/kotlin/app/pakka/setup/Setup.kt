@@ -3,6 +3,7 @@ package app.pakka.setup
 import android.content.Context
 import androidx.core.content.edit
 import app.pakka.alerts.HomeLabel
+import app.pakka.camera.DisplayCheck
 import app.pakka.core.power.DrillCheck
 
 /**
@@ -112,9 +113,9 @@ object SetupChecklist {
         },
         device("Fan", fan, fanTested, "no fan"),
         when (drill) {
-            true -> Item("Power-cut check", State.DONE, "passed: power-cut recovery is on")
-            false -> Item("Power-cut check", State.MISSING, "failed: power-cut recovery stays off")
-            null -> Item("Power-cut check", State.OFF, "not done: power-cut recovery stays off")
+            true -> Item("Power-cut check", State.DONE, SetupCopy.powerCut(true))
+            false -> Item("Power-cut check", State.MISSING, SetupCopy.powerCut(false))
+            null -> Item("Power-cut check", State.OFF, SetupCopy.powerCut(null))
         },
         when {
             !alerts -> Item("Alerts", State.OFF, "off: a talking remote only")
@@ -227,18 +228,47 @@ object SetupCopy {
         else -> id.substringBefore('_').lowercase().replaceFirstChar { it.uppercase() }
     }
 
-    /** A10 Step 3 (FR-PWR-6): the power-cut check. */
+    /** C2: the display check's state in three plain words, for its screen and the Settings row. Never green. */
+    fun displayCheck(c: DisplayCheck): String = when (c) {
+        DisplayCheck.Off -> "Off"
+        is DisplayCheck.On -> "On (showed ${c.shown})"
+        DisplayCheck.NeedsSetting -> "Needs setting again"
+    }
+
+    /** C2: under "Needs setting again", what to do. */
+    const val DISPLAY_CHECK_AGAIN =
+        "The phone moved or the camera changed since it was set. Take a new picture and set the box again."
+
+    /** C5: turning the display check off asks first, since the box has to be set again from the start. */
+    const val TURN_OFF_DISPLAY = "Turn off display check"
+    const val TURN_OFF_DISPLAY_TITLE = "Turn off the display check?"
+    const val TURN_OFF_DISPLAY_TEXT = "The camera stops reading the AC's display, and the box you set is deleted. AC commands " +
+        "are then checked by their beep only. You can set it up again later."
+    const val DISPLAY_OFF_NOTE = "Display check is off. AC commands are checked by their beep."
+
+    /**
+     * G7: the power-cut check's result in one set of words, for its screen, the finish list and the Settings row. What
+     * a pass turns on is said in [DRILL]'s PASSED line, so the feature keeps one name.
+     */
+    fun powerCut(passed: Boolean?): String = when (passed) {
+        true -> "Passed"
+        false -> "Failed: after a power cut, the phone does nothing on its own"
+        null -> "Not done yet: after a power cut, the phone does nothing on its own"
+    }
+
+    /** A10 Step 3 (FR-PWR-6), W1: the power-cut check's intro; the steps are [DrillSteps]. */
     const val DRILL_HOW =
-        "Pakka can turn the AC back on after a power cut, but only if the dock's charger and the AC lose power together. " +
-            "Plug the dock's charger into the same supply as the AC. Press Start, switch the AC's switchboard off for about " +
-            "a minute, then on again."
+        "After a power cut the AC can be turned back on, but only if the phone's charger and the AC lose power together. " +
+            "This check tests that."
 
     val DRILL = mapOf(
-        DrillCheck.Result.WAITING to "Waiting for the power to go off (up to 3 minutes)…",
-        DrillCheck.Result.CUT_SEEN to "Pakka saw the power go off. Switch it back on.",
-        DrillCheck.Result.PASSED to "Passed: power-cut recovery is on. After a cut, the mic listens for up to about 6 minutes for the AC's own beep.",
-        DrillCheck.Result.FAILED to "Pakka didn't see the power go off, so the dock and the AC aren't on the same supply (an inverter, or " +
-            "another board). Power-cut recovery stays off; everything else works.",
+        DrillCheck.Result.WAITING to "Waiting for the power to go off (up to 3 minutes).",
+        DrillCheck.Result.CUT_SEEN to "The phone saw the power go off. Switch it back on.",
+        // What PowerRestore does after a cut once this passed: listen for the AC's restart beep, else resend.
+        DrillCheck.Result.PASSED to "Passed. After a power cut, the mic listens for up to about 6 minutes for the AC's own restart " +
+            "beep; if there is none, the phone sends the last confirmed setting.",
+        DrillCheck.Result.FAILED to "The phone didn't see the power go off, so its charger and the AC aren't on the same supply (an " +
+            "inverter, or another board). After a power cut, the phone does nothing on its own; everything else works.",
     )
 
     val PLACEMENT =

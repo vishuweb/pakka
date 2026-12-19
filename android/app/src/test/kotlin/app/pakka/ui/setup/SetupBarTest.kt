@@ -26,31 +26,36 @@ class SetupBarTest {
     private fun outcome(result: PairingResult, placement: PlacementResult?) =
         PairingOutcome(result, 3, placement, emptyMap(), emptyList(), emptyList(), OutcomeLevel.ACKNOWLEDGED)
 
+    /** The form's bar: "Start pairing", then only "Stop pairing" while it runs. The result is its own screen (P1). */
     @Test
     fun pairingOffersStartThenStopThenDone() {
-        assertEquals(PairingBar(PairingMain.START, stop = false, doneAsText = false), pairingBar(started = false, shown = PairingProgress.Idle))
-        val working = PairingBar(main = null, stop = true, doneAsText = false)
+        assertEquals(PairingBar.START, pairingBar(started = false, shown = PairingProgress.Idle))
         val running = listOf(
-            PairingProgress.Idle, PairingProgress.Trying(2, "VOLTAS", 0.4), PairingProgress.Confirming("VOLTAS", 1),
+            PairingProgress.Idle, PairingProgress.Trying(2, "VOLTAS", 0.4, 15), PairingProgress.Confirming("VOLTAS", 1, 2, 15),
             PairingProgress.Restoring, PairingProgress.PlacementCheck(sent = 2, beeps = 1),
         )
-        for (p in running) assertEquals(working, pairingBar(true, p), "$p")
-        val done = PairingBar(PairingMain.DONE, stop = false, doneAsText = false)
-        assertEquals(done, pairingBar(true, PairingProgress.Finished(outcome(paired, PlacementResult(5)))), "placement good")
-        assertEquals(done, pairingBar(true, PairingProgress.Finished(outcome(paired, null))), "no placement check")
-        assertEquals(done, pairingBar(true, PairingProgress.Finished(outcome(PairingResult.Unsupported, null))))
-        assertEquals(done, pairingBar(true, PairingProgress.Finished(outcome(PairingResult.Aborted("stopped"), null))))
-        assertEquals(done, pairingBar(true, PairingProgress.PlacementChecked(outcome(paired, PlacementResult(5)))))
-        assertEquals(done, pairingBar(true, PairingProgress.PlacementChecked(outcome(paired, null))), "check stopped")
+        for (p in running) assertEquals(PairingBar.STOP, pairingBar(true, p), "$p")
+        val ended = listOf(
+            PairingProgress.Finished(outcome(paired, PlacementResult(5))), PairingProgress.Finished(outcome(paired, null)),
+            PairingProgress.Finished(outcome(PairingResult.Unsupported, null)), PairingProgress.Finished(outcome(PairingResult.Aborted("stopped"), null)),
+            PairingProgress.PlacementChecked(outcome(paired, PlacementResult(5))), PairingProgress.PlacementChecked(outcome(paired, null)),
+        )
+        for (p in ended) {
+            assertEquals(PairingBar.NONE, pairingBar(true, p), "the result screen has its own bar: $p")
+            assertEquals(ResultButton.NEXT, PairingCopy.resultOf(p, demo = false)?.primary, "$p")
+        }
     }
 
+    /** P5: a spot where the AC missed beeps makes "Check again" the main button; a tilt keeps "Next" first. */
     @Test
     fun aBadPlacementMakesCheckAgainTheMainButton() {
-        val again = PairingBar(PairingMain.CHECK_AGAIN, stop = false, doneAsText = true)
         for (beeps in listOf(4, 3, 2, 0)) {   // 3 or 4 of 5: tilt; 2 or fewer: move
             val o = outcome(paired, PlacementResult(beeps))
-            assertEquals(again, pairingBar(true, PairingProgress.Finished(o)), "$beeps beeps, after pairing")
-            assertEquals(again, pairingBar(true, PairingProgress.PlacementChecked(o)), "$beeps beeps, checked again")
+            val want = if (beeps >= 3) ResultButton.NEXT to ResultButton.CHECK_AGAIN else ResultButton.CHECK_AGAIN to ResultButton.NEXT
+            for (p in listOf(PairingProgress.Finished(o), PairingProgress.PlacementChecked(o))) {
+                val v = PairingCopy.resultOf(p, demo = false)!!
+                assertEquals(want, v.primary to v.secondary, "$beeps beeps, $p")
+            }
         }
     }
 

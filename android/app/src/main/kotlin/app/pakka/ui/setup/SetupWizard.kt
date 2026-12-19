@@ -61,7 +61,7 @@ import app.pakka.ui.theme.SetupColors
 /**
  * A16: the first-run setup for the child. The short consent screen (what Pakka does and doesn't, with the Hinglish
  * lines to read out to the parent), the microphone disclosure right before the system prompt (FR-PRIV-5), who Pakka is
- * for (or the demo profile), the placement note and the AC's setup screens: pairing (A13), the display crop with its own
+ * for (or the demo profile), the placement note and the AC's setup screens: pairing (A13), the display check with its own
  * camera disclosure (A11), alerts (A15) and the power-cut check (A10). Then the TV and fan with a test each (UI-UX §4.3
  * step 8) and the finish list (step 12). Step 4 (keep running) and the teach-back are final-only.
  */

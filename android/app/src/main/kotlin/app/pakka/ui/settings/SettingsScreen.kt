@@ -109,7 +109,7 @@ private fun SettingsPreview() {
         SettingsScreen(
             SettingsView(
                 ac = "Voltas, checked by beep", alerts = "Waiting for Maa's Haan", display = "On (showed 26)",
-                powerCut = "Passed: recovery after a power cut is on", night = "10 pm to 6 am", version = "0.1.0", developer = true,
+                powerCut = "Passed", night = "10 pm to 6 am", version = "0.1.0", developer = true,
             ),
             onAc = {}, onAlerts = {}, onDisplay = {}, onPowerCut = {}, onSetupAgain = {}, onDeveloper = {}, onUnlock = {}, onClose = {},
         )

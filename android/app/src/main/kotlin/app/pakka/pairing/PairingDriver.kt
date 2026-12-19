@@ -40,7 +40,10 @@ data class PlacementResult(val beeps: Int, val sends: Int = 5) {
     }
 }
 
-/** What pairing ended with, for the screen, the store and the trace. Transmit times are monotonic ns. */
+/**
+ * What pairing ended with, for the screen, the store and the trace. Transmit times are monotonic ns. [shownC] is the
+ * temperature the AC's display showed when the confirm was VERIFIED by a display reading, else null.
+ */
 data class PairingOutcome(
     val result: PairingResult,
     val probes: Int,
@@ -49,12 +52,15 @@ data class PairingOutcome(
     val txStartNs: List<Long>,
     val txEndNs: List<Long>,
     val confirm: OutcomeLevel?,
+    val shownC: Int? = null,
 )
 
 sealed interface PairingProgress {
     data object Idle : PairingProgress
-    data class Trying(val probe: Int, val bestId: String?, val bestP: Double) : PairingProgress
-    data class Confirming(val id: String, val attempt: Int) : PairingProgress
+    /** Try [probe] of at most [budget]. [bestId] is null during the sweep, before any guess. */
+    data class Trying(val probe: Int, val bestId: String?, val bestP: Double, val budget: Int) : PairingProgress
+    /** Confirm send [attempt] of [id] alone, after [probes] tries of at most [budget]: a missed beep goes back to tries. */
+    data class Confirming(val id: String, val attempt: Int, val probes: Int, val budget: Int) : PairingProgress
     data object Restoring : PairingProgress
     data class PlacementCheck(val sent: Int, val beeps: Int) : PairingProgress
     data class Finished(val outcome: PairingOutcome) : PairingProgress
@@ -82,7 +88,7 @@ class PairingDriver(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::nanoTime,
     private val encoders: List<AcEncoder> = Encoders.sweepable(Long.MAX_VALUE),
-    private val placementGapMs: Long = 3_000,
+    private val placementGapMs: Long = PLACEMENT_GAP_MS,
     private val window: Window = Window(),
 ) {
     private val _progress = MutableStateFlow<PairingProgress>(PairingProgress.Idle)
@@ -126,6 +132,7 @@ class PairingDriver(
         var sweep: Heard? = null
         var confirm: OutcomeLevel? = null
         var confirmTemp = AcState.COMFORT.tempC
+        var shownC: Int? = null
         var attempt = 0
 
         val result: PairingResult
@@ -142,14 +149,14 @@ class PairingDriver(
             val (bestId, bestP) = session.posterior.best()
             when (step) {
                 is PairingStep.Sweep -> {
-                    _progress.value = PairingProgress.Trying(session.probes, null, 0.0)
+                    _progress.value = PairingProgress.Trying(session.probes, null, 0.0, session.budgetBursts)
                     announce()
                     val h = burst(step.ids.map { byId.getValue(it) }, log)
                     sweep = h
                     session.observe(Observation.SweepDone(h.endsNs, h.beeps.map { it.onsetNs }))
                 }
                 is PairingStep.Group -> {
-                    _progress.value = PairingProgress.Trying(session.probes, bestId, bestP)
+                    _progress.value = PairingProgress.Trying(session.probes, bestId, bestP, session.budgetBursts)
                     announce()
                     val h = burst(step.ids.map { byId.getValue(it) }, log)
                     val beeped = h.endsNs.isNotEmpty() && h.beeps.any {
@@ -159,7 +166,7 @@ class PairingDriver(
                 }
                 is PairingStep.ConfirmAlone -> {
                     attempt++
-                    _progress.value = PairingProgress.Confirming(step.id, attempt)
+                    _progress.value = PairingProgress.Confirming(step.id, attempt, session.probes, session.budgetBursts)
                     announce()
                     confirmTemp = if (confirmTemp == AcState.COMFORT.tempC) AcState.COMFORT.tempC - 1 else AcState.COMFORT.tempC
                     val (end, heard) = sendOne(byId.getValue(step.id).encode(AcState.COMFORT.copy(tempC = confirmTemp)), log)
@@ -171,6 +178,7 @@ class PairingDriver(
                         else -> OutcomeLevel.FAILED
                     }
                     if (level != OutcomeLevel.FAILED) set += acked.take(1)
+                    if (level == OutcomeLevel.VERIFIED) shownC = confirmTemp
                     confirm = level
                     session.observe(Observation.ConfirmDone(level))
                 }
@@ -196,7 +204,7 @@ class PairingDriver(
                 BeepTemplate.learn(stop)?.let { put(BeepKind.STOP, it) }
             }
         }
-        val outcome = PairingOutcome(result, session.probes, placement, templates, log.starts.toList(), log.ends.toList(), confirm)
+        val outcome = PairingOutcome(result, session.probes, placement, templates, log.starts.toList(), log.ends.toList(), confirm, shownC)
         _progress.value = PairingProgress.Finished(outcome)
         return outcome
     }
@@ -295,8 +303,10 @@ class PairingDriver(
     private fun highNs() = (window.toMs + window.slackMs) * 1_000_000L
     private fun inPairingWindow(onsetNs: Long, endNs: Long) = onsetNs - endNs in lowNs()..highNs()
 
-    private companion object {
+    /** Public so the time shown on the pairing screen ([PairingEta]) is built from the same numbers. */
+    companion object {
         const val PLACEMENT_SENDS = 5
-        const val DISPLAY_AFTER_NS = 500_000_000L
+        const val PLACEMENT_GAP_MS = 3_000L
+        private const val DISPLAY_AFTER_NS = 500_000_000L
     }
 }

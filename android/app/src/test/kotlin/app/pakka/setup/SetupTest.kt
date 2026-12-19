@@ -86,7 +86,28 @@ class SetupTest {
         }
         for (window in listOf("button", "yes", "beep", "pairing", "power cut", "TV")) assertTrue(window in SetupCopy.MIC, "the mic text names the $window window")
         assertTrue(SetupCopy.ABOUT.any { "about 6 minutes" in it.english && "power-cut check" in it.english }, "C5: the restore window, and only after the check")
-        assertTrue("stays off" in SetupCopy.DRILL.getValue(app.pakka.core.power.DrillCheck.Result.FAILED))
+        assertTrue("does nothing on its own" in SetupCopy.DRILL.getValue(app.pakka.core.power.DrillCheck.Result.FAILED))
+    }
+
+    /** G7: one name per feature. The checks are "Display check" and "Power-cut check"; no second noun for either. */
+    @Test
+    fun featureNamesAreDisplayCheckAndPowerCutCheck() {
+        val lists = listOf(true, false, null).flatMap { drill ->
+            listOf(true, false).flatMap { crop ->
+                SetupChecklist.items(
+                    mic = true, ac = "LG", demo = false, crop = crop, tv = null, tvTested = false,
+                    fan = null, fanTested = false, drill = drill, alerts = false,
+                    stb = null, stbTested = false, favourites = 0,
+                )
+            }
+        }
+        val labels = lists.map { it.label }.toSet()
+        assertTrue("Display check" in labels && "Power-cut check" in labels, "$labels")
+        val words = lists.map { it.note } + SetupCopy.DRILL.values + SetupCopy.ABOUT.flatMap { listOf(it.english, it.hinglish) }
+        for (w in words) for (bad in listOf("recovery", "crop")) assertFalse(w.contains(bad, ignoreCase = true), "\"$bad\" in \"$w\"")
+        assertEquals(listOf("Passed", SetupCopy.powerCut(false), SetupCopy.powerCut(null)),
+            listOf(true, false, null).map { d -> lists.first { it.label == "Power-cut check" && it.note == SetupCopy.powerCut(d) }.note },
+            "the finish list uses the shared words")
     }
 
     @Test

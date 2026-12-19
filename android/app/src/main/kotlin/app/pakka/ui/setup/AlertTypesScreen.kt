@@ -92,6 +92,9 @@ fun labelName(l: HomeLabel): String = when (l) {
 fun AlertTypes(label: HomeLabel, allowed: Set<FaultType>, enabled: Boolean, onChange: (FaultType, Boolean) -> Unit) {
     val c = SetupColors
     val t = MaterialTheme.typography
+    // P1-15: On or Off once the saved choice comes back from the relay, not at the tap.
+    val feel = rememberSetupHaptics()
+    FeelOnChange(allowed, feel, ::alertFeel)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(alertsHeading(label), t.titleMedium)
         Text("Read each one to the parent. The parent's own tap on \"Haan\" is the yes; nothing else turns an alert on.", t.bodyMedium, c.inkSoft)

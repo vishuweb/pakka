@@ -2,6 +2,7 @@ package app.pakka.settings
 
 import android.content.Context
 import androidx.core.content.edit
+import app.pakka.camera.DisplayCheck
 import app.pakka.setup.SetupCopy
 import java.time.LocalTime
 
@@ -31,19 +32,14 @@ object SettingsStatus {
         else -> "On for $approved kinds"
     }
 
-    /** [shown]: the number the display showed when the check was set up, null if it isn't. It says nothing about the room. */
-    fun display(shown: Int?, demo: Boolean): String = when {
-        demo -> "Not used in demo mode"
-        shown == null -> "Off"
-        else -> "On (showed $shown)"
-    }
+    /**
+     * The display check's words, the same as on its own screen (C2): "On" carries the number the display showed when
+     * the check was set up, and says nothing about the room.
+     */
+    fun display(check: DisplayCheck, demo: Boolean): String = if (demo) "Not used in demo mode" else SetupCopy.displayCheck(check)
 
-    /** [passed]: the power-cut check's result, null if it was never run. */
-    fun powerCut(passed: Boolean?): String = when (passed) {
-        null -> "Not done"
-        true -> "Passed: recovery after a power cut is on"
-        false -> "Didn't pass: recovery after a power cut is off"
-    }
+    /** [passed]: the power-cut check's result, null if it was never run; the same words as its screen (G7). */
+    fun powerCut(passed: Boolean?): String = SetupCopy.powerCut(passed)
 
     /** The night hours in use: "10 pm to 6 am"; minutes only when they aren't zero ("8:30 pm"). */
     fun night(start: LocalTime, end: LocalTime): String = "${clock(start)} to ${clock(end)}"

@@ -60,6 +60,41 @@ class MotionSourceGuardTest {
         assertTrue(parts.contains("animateColorAsState"), "a selected card eases into its colours")
     }
 
+    /**
+     * P1-14: setup's real waits show one busy bar, PakkaBusy (an indeterminate wavy bar over a line saying what is being
+     * waited for). Only PakkaComponents draws the wavy bar, and the experimental LoadingIndicator is used nowhere.
+     */
+    @Test
+    fun setupWaitsUseTheOneBusyBar() {
+        val wavy = all().filter { "LinearWavyProgressIndicator(" in it.readText() }.map { it.name }
+        assertEquals(listOf("PakkaComponents.kt"), wavy)
+        assertEquals(emptyList(), offenders(all(), "LoadingIndicator(", "CircularWavyProgressIndicator"))
+        for (f in listOf("CropScreen.kt", "DrillScreen.kt", "PairingScreen.kt", "ConsentScreen.kt")) {
+            assertTrue(File(main, "ui/setup/$f").readText().contains("PakkaBusy("), "$f shows its wait")
+        }
+        assertEquals(emptyList(), offenders(kt("ui/dock") + kt("dock"), "PakkaBusy"), "never on the dock")
+    }
+
+    /** Rule 4: a loop has a designed still form. With animations off the busy bar is left out and its line stays. */
+    @Test
+    fun theBusyBarHasAStillForm() {
+        val parts = codeOnly(File(main, "ui/theme/PakkaComponents.kt").readText())
+        val busy = parts.substringAfter("fun PakkaBusy(").substringBefore("\n@Composable")
+        assertTrue(busy.contains("LocalAnimationsOn.current"), busy)
+        assertTrue(Regex("""if \(\w+\) LinearWavyProgressIndicator\(""").containsMatchIn(busy), busy)
+    }
+
+    /** P1-15: setup haptics go through one helper; nothing else in the app buzzes the phone. */
+    @Test
+    fun setupHapticsGoThroughOneHelper() {
+        val buzz = all().filter { f -> listOf("LocalHapticFeedback", "performHapticFeedback", "Vibrator", "VibrationEffect").any { it in f.readText() } }
+        assertEquals(listOf("SetupHaptics.kt"), buzz.map { it.name })
+        for (f in listOf("CropScreen.kt", "DrillScreen.kt", "AlertTypesScreen.kt", "PairingScreen.kt")) {
+            assertTrue(File(main, "ui/setup/$f").readText().contains("rememberSetupHaptics("), "$f gives its feedback")
+        }
+        assertTrue(!File(main, "ui/dock/DockScreen.kt").readText().contains("rememberSetupHaptics"))
+    }
+
     /** A sequence timed by a coroutine or a frame loop ignores Remove animations; tweens and their delays don't. */
     @Test
     fun motionIsTimedByAnimationSpecsOnly() {

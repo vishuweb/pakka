@@ -24,6 +24,7 @@ import app.pakka.alerts.RelaySetup
 import app.pakka.core.alerts.FaultType
 import app.pakka.ui.dock.QrCode
 import app.pakka.ui.theme.PakkaAction
+import app.pakka.ui.theme.PakkaBusy
 import app.pakka.ui.theme.PakkaChipRow
 import app.pakka.ui.theme.PakkaConfirmDialog
 import app.pakka.ui.theme.PakkaScreen
@@ -98,6 +99,7 @@ fun ConsentScreen(
     var note by remember { mutableStateOf<String?>(null) }
     var confirmOff by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val feel = rememberSetupHaptics()
     fun act(block: suspend () -> String?) {
         busy = true
         note = null
@@ -128,6 +130,8 @@ fun ConsentScreen(
             Text("1. Register this home", t.titleMedium)
             Text("Who is this Pakka for? Only this word is stored, never a name.", t.bodyMedium)
             PakkaChipRow(HomeLabel.entries.map(::labelName), HomeLabel.entries.indexOf(label)) { label = HomeLabel.entries[it] }
+            // P1-14: only while the registration is really on its way.
+            if (busy) PakkaBusy("Registering this home on the alert server")
         } else {
             val who = labelName(account.label)
             Text("Registered as $who", t.titleMedium)
@@ -150,7 +154,7 @@ fun ConsentScreen(
             Text("2. The parent approves each alert", t.titleMedium)
             if (view.allowed.isEmpty()) Text(ConsentCopy.noneOn(whoSaysHaan(account.label)), t.titleSmall)
             AlertTypes(account.label, view.allowed, enabled = !busy) { type, on ->
-                act { onAllowed(if (on) view.allowed + type else view.allowed - type) }
+                act { onAllowed(if (on) view.allowed + type else view.allowed - type)?.also { if (!ConsentCopy.ok(it)) feel(Feel.FAIL) } }
             }
             if (view.waiting > 0) Text("${view.waiting} alert(s) waiting on the phone for the relay.", t.bodyMedium, c.inkSoft)
         }

@@ -7,11 +7,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,20 +30,26 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import app.pakka.camera.CropCalibration
 import app.pakka.camera.CropSetup
 import app.pakka.camera.DisplayCamera
+import app.pakka.camera.DisplayCheck
 import app.pakka.camera.Upright
 import app.pakka.core.model.DisplayRead
 import app.pakka.core.vision.digits.DigitGeometry
 import app.pakka.core.vision.digits.GreyPlane
 import app.pakka.core.vision.digits.Pt
+import app.pakka.setup.SetupCopy
 import app.pakka.ui.theme.PakkaAction
 import app.pakka.ui.theme.PakkaAmber
+import app.pakka.ui.theme.PakkaBusy
 import app.pakka.ui.theme.PakkaButton
 import app.pakka.ui.theme.PakkaChipRow
+import app.pakka.ui.theme.PakkaConfirmDialog
 import app.pakka.ui.theme.PakkaScreen
 import app.pakka.ui.theme.PakkaText
 import app.pakka.ui.theme.SetupColors
@@ -81,17 +88,35 @@ internal fun cropLabel(step: CropMain, busy: CropBusy?): String = when (step) {
 /** The in-page "Take it again" button while [busy]. */
 internal fun retakeLabel(busy: CropBusy?): String = if (busy == CropBusy.TAKING) "Taking…" else "Take it again"
 
+/** P1-14: the line under the busy bar, saying what the screen is waiting for. */
+internal fun busyLabel(busy: CropBusy): String = when (busy) {
+    CropBusy.TAKING -> "Taking a picture of the AC"
+    CropBusy.CHECKING -> "Reading the two digits in the box"
+}
+
+private const val MAX_PICTURE_DP = 640f
+
 /**
- * A11 Step 2 (UI-UX §4.3 step 7), from the debug overlay until the setup wizard (A16): the camera disclosure right
+ * C1: the picture as large as fits: the column's width (at most 640 dp) and 70% of the window's height, in the frame's
+ * shape. The height cap leaves part of the page outside the picture, so the page can still be scrolled (a drag that
+ * starts inside the picture may be taken by a corner).
+ */
+internal fun cropPictureDp(availableW: Float, windowH: Float, aspect: Float): Pair<Float, Float> {
+    val w = minOf(availableW, MAX_PICTURE_DP, windowH * 0.7f * aspect)
+    return w to w / aspect
+}
+
+/**
+ * A11 Step 2 (UI-UX §4.3 step 7), the display check, from the setup wizard and Settings: the camera disclosure right
  * before the permission prompt; a picture of the AC; a box dragged by its corners (or Move, Bigger, Smaller) onto
  * the two digits; the value the AC shows; then the exact straightened crop and "Pakka reads 26. Does the AC show 26?".
- * "Turn off display check" forgets the box and turns the camera off for the display. The steps' main button is in
- * the bottom bar ([cropMain]).
+ * "Turn off display check" asks first (C5), then forgets the box and turns the camera off for the display. The steps'
+ * main button is in the bottom bar ([cropMain]). [status] is what is in use now (C2).
  */
 @Composable
 fun CropScreen(
     hasPermission: Boolean,
-    status: String,
+    status: DisplayCheck,
     setUp: Boolean,
     onAskPermission: () -> Unit,
     picture: suspend (zoom: Float) -> DisplayCamera.Snapshot?,
@@ -115,6 +140,9 @@ fun CropScreen(
     // Set by "Yes, save"; any change to the picture, the box or the value clears it, so "Done" never shows for a box
     // that wasn't saved.
     var saved by remember { mutableStateOf(false) }
+    var askOff by remember { mutableStateOf(false) }
+    // P1-15: a corner taken and let go, a box that can't be read, and a saved box.
+    val feel = rememberSetupHaptics()
 
     /** The box or the value changed: the last check no longer applies. */
     fun edited() {
@@ -158,6 +186,7 @@ fun CropScreen(
             straight = (r as? CropSetup.Check.Reads)?.let { withContext(Dispatchers.Default) { greyBitmap(it.straight) } }
             result = r
             busyWith = null
+            if ((r as? CropSetup.Check.Reads)?.read !is DisplayRead.Value) feel(Feel.FAIL)
         }
     }
 
@@ -173,6 +202,7 @@ fun CropScreen(
             note = "Saved. After each AC command Pakka checks the display for about three seconds."
             result = null
             saved = true
+            feel(Feel.PASS)
         }
         CropMain.DONE -> PakkaAction(label, onClick = onClose)
     }
@@ -181,18 +211,15 @@ fun CropScreen(
             note = "Then move the box or zoom in, and check again."
             result = null
         }.takeIf { step == CropMain.SAVE },
-        // The box is gone, so nothing on the page may still say it was saved.
-        PakkaAction("Turn off display check", enabled = !busy) {
-            onForget()
-            note = null
-            result = null
-            saved = false
-        }.takeIf { setUp && step != CropMain.SAVE },
+        // C5: it deletes the box, so it asks first (the dialog below).
+        PakkaAction(SetupCopy.TURN_OFF_DISPLAY, enabled = !busy) { askOff = true }.takeIf { setUp && step != CropMain.SAVE },
     )
 
-    PakkaScreen("AC display crop", onBack = onClose, backEnabled = !busy, spacing = 10.dp, main = main, others = others) {
+    PakkaScreen("Display check", onBack = onClose, backEnabled = !busy, spacing = 10.dp, main = main, others = others) {
         val t = MaterialTheme.typography
-        Text("Now: $status", t.bodySmall, c.inkSoft)
+        // C2: what is in use now, in plain words; never green.
+        Text("Now: " + SetupCopy.displayCheck(status), t.titleSmall, if (status == DisplayCheck.NeedsSetting) c.fault else c.ink)
+        if (status == DisplayCheck.NeedsSetting) Text(SetupCopy.DISPLAY_CHECK_AGAIN, t.bodyMedium, c.inkSoft)
         Text(
             "Pakka can check the AC by reading its display with the back camera. After it sends a command it looks at " +
                 "the two digits for about three seconds. Each picture is read on the phone and dropped at once; no picture " +
@@ -211,38 +238,50 @@ fun CropScreen(
             val up = Upright(s.rotation, s.plane.w, s.plane.h)
             Text("2. Drag the four corners onto the two digits, or use the buttons.", t.bodyMedium)
             var active by remember { mutableIntStateOf(-1) }
-            Box(Modifier.width(640.dp).aspectRatio(up.w.toFloat() / up.h).border(1.dp, c.outline)) {
-                Image(img, contentDescription = "picture of the AC", modifier = Modifier.fillMaxSize())
-                Canvas(
-                    Modifier.fillMaxSize().pointerInput(up) {
-                        detectDragGestures(
-                            onDragStart = { o ->
-                                val k = size.width / up.w.toFloat()
-                                val cur = quad ?: return@detectDragGestures
-                                val d = cur.map { hypot(it.x * k - o.x, it.y * k - o.y) }
-                                active = d.indices.minByOrNull { d[it] }?.takeIf { d[it] < 48.dp.toPx() } ?: -1
-                            },
-                            onDragEnd = { active = -1 },
-                            onDrag = { change, amount ->
-                                val cur = quad
-                                if (active >= 0 && cur != null) {
-                                    change.consume()
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val windowH = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp().value }
+                val (pw, ph) = cropPictureDp(maxWidth.value, windowH, up.w.toFloat() / up.h)
+                Box(Modifier.align(Alignment.Center).size(pw.dp, ph.dp).border(1.dp, c.outline)) {
+                    Image(img, contentDescription = "picture of the AC", modifier = Modifier.fillMaxSize())
+                    Canvas(
+                        Modifier.fillMaxSize().pointerInput(up) {
+                            detectDragGestures(
+                                onDragStart = { o ->
                                     val k = size.width / up.w.toFloat()
-                                    quad = cur.mapIndexed { i, p -> if (i == active) Pt(p.x + amount.x / k, p.y + amount.y / k) else p }
-                                    edited()
-                                }
-                            },
-                        )
-                    },
-                ) {
-                    val k = size.width / up.w
-                    val path = Path().apply {
-                        moveTo(q[0].x * k, q[0].y * k)
-                        for (i in 1..3) lineTo(q[i].x * k, q[i].y * k)
-                        close()
+                                    val cur = quad ?: return@detectDragGestures
+                                    val d = cur.map { hypot(it.x * k - o.x, it.y * k - o.y) }
+                                    active = d.indices.minByOrNull { d[it] }?.takeIf { d[it] < 48.dp.toPx() } ?: -1
+                                    if (active >= 0) feel(Feel.GRAB)
+                                },
+                                onDragEnd = {
+                                    if (active >= 0) feel(Feel.RELEASE)
+                                    active = -1
+                                },
+                                onDragCancel = {
+                                    if (active >= 0) feel(Feel.RELEASE)
+                                    active = -1
+                                },
+                                onDrag = { change, amount ->
+                                    val cur = quad
+                                    if (active >= 0 && cur != null) {
+                                        change.consume()
+                                        val k = size.width / up.w.toFloat()
+                                        quad = cur.mapIndexed { i, p -> if (i == active) Pt(p.x + amount.x / k, p.y + amount.y / k) else p }
+                                        edited()
+                                    }
+                                },
+                            )
+                        },
+                    ) {
+                        val k = size.width / up.w
+                        val path = Path().apply {
+                            moveTo(q[0].x * k, q[0].y * k)
+                            for (i in 1..3) lineTo(q[i].x * k, q[i].y * k)
+                            close()
+                        }
+                        drawPath(path, PakkaAmber, style = Stroke(width = 2.dp.toPx()))
+                        q.forEach { drawCircle(PakkaAmber, radius = 10.dp.toPx(), center = Offset(it.x * k, it.y * k), style = Stroke(3.dp.toPx())) }
                     }
-                    drawPath(path, PakkaAmber, style = Stroke(width = 2.dp.toPx()))
-                    q.forEach { drawCircle(PakkaAmber, radius = 10.dp.toPx(), center = Offset(it.x * k, it.y * k), style = Stroke(3.dp.toPx())) }
                 }
             }
             val stepPx = up.w * 0.01f
@@ -262,11 +301,16 @@ fun CropScreen(
                 PakkaButton("+", enabled = shown < 32) { shown++; edited() }
             }
         }
+        // P1-14: only while a picture is being taken or the box read, with what is being waited for.
+        busyWith?.let { PakkaBusy(busyLabel(it)) }
         when (val r = result) {
             is CropSetup.Check.NoFit -> Text(r.why, t.bodyMedium, c.fault)
             is CropSetup.Check.Reads -> {
                 straight?.let {
-                    Image(it, contentDescription = "the part of the picture Pakka reads", modifier = Modifier.width(336.dp).border(1.dp, c.outline))
+                    Image(
+                        it, contentDescription = "the part of the picture Pakka reads",
+                        modifier = Modifier.widthIn(max = 336.dp).fillMaxWidth().border(1.dp, c.outline),
+                    )
                 }
                 Text("This is all Pakka looks at: the digits and a little of the panel.", t.bodySmall, c.inkSoft)
                 val read = r.read
@@ -279,7 +323,23 @@ fun CropScreen(
             }
             null -> Unit
         }
+        // "Saved" follows the child confirming what the camera read on the display; every other note is plain ink.
         note?.let { Text(it, t.bodyMedium, if (it.startsWith("Saved")) c.pass else c.ink) }
+    }
+    // C5: nothing is deleted until "Turn off"; "Cancel" or a tap outside keeps the box.
+    if (askOff) {
+        PakkaConfirmDialog(
+            SetupCopy.TURN_OFF_DISPLAY_TITLE, SetupCopy.TURN_OFF_DISPLAY_TEXT, "Turn off",
+            onConfirm = {
+                askOff = false
+                onForget()
+                // The box is gone, so nothing on the page may still say it was saved.
+                result = null
+                saved = false
+                note = SetupCopy.DISPLAY_OFF_NOTE
+            },
+            onDismiss = { askOff = false },
+        )
     }
 }
 

@@ -40,6 +40,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ProgressIndicatorDefaults
@@ -259,6 +260,25 @@ fun PakkaField(label: String, value: String, hint: String, type: KeyboardType, o
 fun PakkaProgress(fraction: Float) {
     val f by animateFloatAsState(fraction.coerceIn(0f, 1f), ProgressIndicatorDefaults.ProgressAnimationSpec, label = "progress")
     LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth())
+}
+
+/**
+ * P1-14: a real wait of seconds to minutes is still running (a picture, a check, pairing, the power-cut check, a
+ * registration). The wavy bar is indeterminate: it says only "still working", never how far along or how it will end,
+ * and it always sits over the line saying what is being waited for. It loops, so it is shown only while the wait
+ * runs, and only on setup screens; never on the dock. Its still form, with the phone's animations off, is the line
+ * alone: a bar that doesn't move would read as empty or stuck, and the line already says what is being waited for.
+ */
+@Composable
+fun PakkaBusy(
+    label: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.bodyLarge,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) = Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val moving = LocalAnimationsOn.current
+    if (moving) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+    Text(label, style = style, color = color)
 }
 
 /**

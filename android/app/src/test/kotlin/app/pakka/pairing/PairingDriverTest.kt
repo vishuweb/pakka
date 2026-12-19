@@ -1,13 +1,20 @@
 package app.pakka.pairing
 
+import app.pakka.audio.MicBeepSource
+import app.pakka.core.audio.BeepEvent
 import app.pakka.core.audio.BeepKind
 import app.pakka.core.ir.Encoders
 import app.pakka.core.model.AcState
+import app.pakka.core.model.DisplayRead
 import app.pakka.core.pairing.PairingResult
+import app.pakka.core.verify.OutcomeLevel
 import app.pakka.demo.DemoIrPort
 import app.pakka.demo.VirtualAc
+import app.pakka.dock.BeepSource
+import app.pakka.dock.DisplaySource
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -16,24 +23,63 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** A13 Step 4 against the virtual AC (A20): it answers one hidden family, 100–600 ms after the frame. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PairingDriverTest {
-    private class Rig(val driver: PairingDriver, val ac: VirtualAc, val announced: MutableList<Int>)
+    /** [seen]: the progress at each announce; [announcedAtMs]: the virtual time of each announce. */
+    private class Rig(
+        val driver: PairingDriver, val ac: VirtualAc, val announced: MutableList<Int>,
+        val seen: List<PairingProgress>, val announcedAtMs: List<Long>,
+    )
 
-    private fun TestScope.rig(seed: Int, hidden: VirtualAc.Hidden): Rig {
+    /**
+     * P2: beeps heard the way the phone's mic hears them. [arm] waits for the recorder to start and the noise-floor
+     * lead; [beeps] waits out the whole window and the detector's tail, even when a beep came early. While [missed]
+     * is true a window's beeps are dropped, as beeps the mic didn't catch.
+     */
+    private class MicPaced(private val inner: BeepSource, private val clockNs: () -> Long, private val missed: () -> Boolean) : BeepSource {
+        override suspend fun arm() = delay(PairingEta.MIC_START_STOP_MS + MicBeepSource.LEAD_MS)
+
+        override suspend fun beeps(afterNs: Long, windowMs: Long): List<BeepEvent> {
+            val heard = inner.beeps(afterNs, windowMs)
+            val endMs = (afterNs + windowMs * 1_000_000L - clockNs() + 999_999) / 1_000_000L
+            delay(endMs.coerceAtLeast(0) + MicBeepSource.TAIL_MS)
+            return if (missed()) emptyList() else heard
+        }
+    }
+
+    /**
+     * [paced]: the earcon takes its time and the beeps come through [MicPaced], as on the phone. [missConfirms]: the
+     * confirm sends (counted from 1) whose beep the mic misses.
+     */
+    private fun TestScope.rig(
+        seed: Int, hidden: VirtualAc.Hidden, display: ((VirtualAc) -> DisplaySource)? = null,
+        paced: Boolean = false, missConfirms: Set<Int> = emptySet(),
+    ): Rig {
         val clockNs = { testScheduler.currentTime * 1_000_000L }
         val ac = VirtualAc(Encoders.byId("LG"), backgroundScope, clock = clockNs, rng = Random(seed))
         ac.hide(hidden)
         val port = DemoIrPort(ac, clock = clockNs, pause = {})
         val announced = ArrayList<Int>()
-        val driver = PairingDriver(
-            ir = port, beeps = port, io = StandardTestDispatcher(testScheduler), now = clockNs,
-            announce = { announced += 1 },
+        val seen = ArrayList<PairingProgress>()
+        val at = ArrayList<Long>()
+        lateinit var driver: PairingDriver
+        val beeps = if (!paced) port else MicPaced(port, clockNs) {
+            (driver.progress.value as? PairingProgress.Confirming)?.attempt in missConfirms
+        }
+        driver = PairingDriver(
+            ir = port, beeps = beeps, display = display?.invoke(ac), io = StandardTestDispatcher(testScheduler), now = clockNs,
+            announce = {
+                announced += 1
+                seen += driver.progress.value
+                at += testScheduler.currentTime
+                if (paced) delay(PairingEta.ANNOUNCE_MS)
+            },
         )
-        return Rig(driver, ac, announced)
+        return Rig(driver, ac, announced, seen, at)
     }
 
     @Test
@@ -59,11 +105,81 @@ class PairingDriverTest {
     @Test
     fun theAcIsPutBackAsItWas() = runTest {
         val off = rig(1, VirtualAc.Hidden.Protocol("VOLTAS"))
-        off.driver.pair(brandHint = null, acWasOn = false)
+        val o1 = off.driver.pair(brandHint = null, acWasOn = false)
         assertEquals(false, off.ac.state.value.power)
         val on = rig(2, VirtualAc.Hidden.Protocol("GREE"))
-        on.driver.pair(brandHint = null, acWasOn = true)
+        val o2 = on.driver.pair(brandHint = null, acWasOn = true)
         assertEquals(AcState.COMFORT, on.ac.state.value)
+        assertEquals(null, o1.shownC, "beep only: no display value")
+        assertEquals(null, o2.shownC, "beep only: no display value")
+    }
+
+    /** P1: a pairing confirmed by the display keeps the number the display showed, for the result screen. */
+    @Test
+    fun aDisplayReadingKeepsTheValueItShowed() = runTest {
+        val r = rig(10, VirtualAc.Hidden.Protocol("VOLTAS"), display = { ac ->
+            object : DisplaySource {
+                override suspend fun read(notBeforeNs: Long): DisplayRead = DisplayRead.Value(ac.state.value.tempC, 1f)
+            }
+        })
+        val o = r.driver.pair(brandHint = null, acWasOn = false)
+        assertEquals(r.ac.answering!!.id, assertIs<PairingResult.Paired>(o.result).id)
+        assertEquals(OutcomeLevel.VERIFIED, o.confirm)
+        assertEquals(25, o.shownC)
+        val again = r.driver.checkPlacement(r.ac.answering!!.id, acWasOn = false)
+        assertEquals(null, again.shownC, "a placement check reads no display")
+    }
+
+    /** P2: each try carries the real budget, and the sweep (no best guess yet) comes first. */
+    @Test
+    fun everyTryCarriesTheBudgetAndTheSweepComesFirst() = runTest {
+        val r = rig(11, VirtualAc.Hidden.Random)
+        r.driver.pair(brandHint = null, acWasOn = false)
+        assertEquals(PairingProgress.Trying(1, null, 0.0, 15), r.seen.first())
+        val tries = r.seen.filterIsInstance<PairingProgress.Trying>()
+        assertTrue(tries.isNotEmpty())
+        assertTrue(tries.all { it.budget == 15 }, "$tries")
+        assertTrue(tries.drop(1).all { it.bestId != null }, "only the sweep has no best guess: $tries")
+        val confirms = r.seen.filterIsInstance<PairingProgress.Confirming>()
+        assertTrue(confirms.isNotEmpty())
+        assertTrue(confirms.all { it.budget == 15 && it.probes in 1..15 }, "a confirm carries the tries made and the budget: $confirms")
+    }
+
+    /** P2: the time shown at the first try is an upper bound on the whole run, put-backs and placement check included. */
+    @Test
+    fun pairingEndsWithinTheTimeItShowed() = runTest {
+        repeat(10) { seed ->
+            val r = rig(20 + seed, VirtualAc.Hidden.Random)
+            r.driver.pair(brandHint = null, acWasOn = seed % 2 == 0)
+            val shown = PairingEta.msLeft(r.seen.first())!!
+            val took = testScheduler.currentTime - r.announcedAtMs.first()
+            assertTrue(took <= shown, "run $seed took $took ms, showed $shown ms")
+        }
+    }
+
+    /**
+     * P2: every time the screen shows covers the rest of the run on the phone: the earcon, the mic's start and lead
+     * before each send and its tail after each window. Also when a confirm beep is missed: at send 1 (pairing goes
+     * back to tries) or at send 2 (the code is confirmed twice more). A placement check alone too.
+     */
+    @Test
+    fun everyTimeShownCoversTheRestOfTheRunWithTheMicsOwnWaits() = runTest {
+        for (missed in listOf(emptySet(), setOf(1), setOf(2))) repeat(5) { seed ->
+            val r = rig(40 + seed, VirtualAc.Hidden.Random, paced = true, missConfirms = missed)
+            val o = r.driver.pair(brandHint = null, acWasOn = seed % 2 == 0)
+            assertIs<PairingResult.Paired>(o.result, "missed $missed, run $seed")
+            val end = testScheduler.currentTime
+            r.seen.zip(r.announcedAtMs).forEach { (p, at) ->
+                PairingEta.msLeft(p)?.let { shown ->
+                    assertTrue(end - at <= shown, "missed $missed, run $seed: $p showed $shown ms, took ${end - at} ms")
+                }
+            }
+        }
+        val again = rig(50, VirtualAc.Hidden.Protocol("MIDEA"), paced = true)
+        val start = testScheduler.currentTime
+        again.driver.checkPlacement("MIDEA", acWasOn = false)
+        val shown = assertNotNull(PairingEta.msLeft(again.seen.first()))
+        assertTrue(testScheduler.currentTime - start <= shown, "a recheck took ${testScheduler.currentTime - start} ms, showed $shown")
     }
 
     @Test

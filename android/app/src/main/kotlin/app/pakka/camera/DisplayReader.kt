@@ -20,6 +20,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+/**
+ * C2: the display check as the family sees it. [On] carries the number the AC showed when the box was set up (not a
+ * claim about the AC now). [NeedsSetting]: the box can't be used (the camera's picture size changed, or the phone moved
+ * and the display hasn't been found again), so every read gives no evidence until it is set up again.
+ */
+sealed interface DisplayCheck {
+    data object Off : DisplayCheck
+    data class On(val shown: Int) : DisplayCheck
+    data object NeedsSetting : DisplayCheck
+}
+
 /** Camera frames for the reader (A11 Step 1): [DisplayCamera] on the phone, a fake in tests. */
 interface FrameFeed {
     /**
@@ -60,7 +71,8 @@ class DisplayReader(
     @Volatile private var reader: SegmentReader? = cal?.reader()
     @Volatile private var note: String? = null
     @Volatile private var running = false
-    private var moved = false
+    @Volatile private var sizeWrong = false
+    @Volatile private var moved = false   // written under [stateLock]; read without it by [displayCheck]
     private var lastTryNs = Long.MIN_VALUE
     private var idleJob: Job? = null
     private var seen = 0    // frames read since the last finish(), under [lock]
@@ -85,6 +97,7 @@ class DisplayReader(
             cal = c
             reader = c.reader()
             moved = false
+            sizeWrong = false
             note = null
         }
         synchronized(lock) { frames.clear() }
@@ -96,6 +109,8 @@ class DisplayReader(
         synchronized(stateLock) {
             cal = null
             reader = null
+            moved = false
+            sizeWrong = false
             note = null
         }
         stopNow()
@@ -104,6 +119,17 @@ class DisplayReader(
     /** A crop is saved (wizard step 12's list). */
     fun isSetUp(): Boolean = synchronized(stateLock) { cal != null }
 
+    /**
+     * C2: Off, On (what the display showed at setup), or Needs setting again; for the setup and Settings screens. Read
+     * on the main thread, so it takes no lock: the camera thread holds [stateLock] while it looks for a moved display.
+     * A status line a frame behind is fine.
+     */
+    fun displayCheck(): DisplayCheck {
+        val c = cal ?: return DisplayCheck.Off
+        return if (sizeWrong || moved) DisplayCheck.NeedsSetting else DisplayCheck.On(c.shown)
+    }
+
+    /** The developer's view, with the reader's last note. */
     fun status(): String {
         val c = cal ?: return "not set up (no camera use)"
         return "set up (showed ${c.shown})" + (note?.let { " · $it" } ?: "") + if (running) " · camera on" else ""
@@ -189,7 +215,8 @@ class DisplayReader(
     private fun look(ts: Long, grey: Grey, gravity: FloatArray?): DisplayRead? {
         val c = cal ?: return null
         var r = reader ?: return null
-        if (grey.w != c.frameW || grey.h != c.frameH) {
+        sizeWrong = grey.w != c.frameW || grey.h != c.frameH
+        if (sizeWrong) {
             note = "frame size changed (${grey.w}×${grey.h}, set up at ${c.frameW}×${c.frameH}): set up the crop again"
             return null
         }
