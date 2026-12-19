@@ -46,6 +46,20 @@ class MotionSourceGuardTest {
         assertEquals(emptyList(), offenders(all(), "MaterialExpressiveTheme", "MotionScheme.expressive"))
     }
 
+    /**
+     * P1-12: setup motion is Material's standard scheme, made explicit (never expressive, which overshoots). The main,
+     * tonal and text buttons morph their shape on a press, the progress bar fills, and a selected card eases into its
+     * colours.
+     */
+    @Test
+    fun setupUsesTheStandardMotionScheme() {
+        assertTrue(File(main, "ui/theme/PakkaTheme.kt").readText().contains("motionScheme = MotionScheme.standard()"))
+        val parts = File(main, "ui/theme/PakkaComponents.kt").readText()
+        assertTrue(Regex("""ButtonDefaults\.shapes\(\)""").findAll(parts).count() >= 3, "the buttons morph on a press")
+        assertTrue(parts.contains("animateFloatAsState"), "the progress bar fills")
+        assertTrue(parts.contains("animateColorAsState"), "a selected card eases into its colours")
+    }
+
     /** A sequence timed by a coroutine or a frame loop ignores Remove animations; tweens and their delays don't. */
     @Test
     fun motionIsTimedByAnimationSpecsOnly() {

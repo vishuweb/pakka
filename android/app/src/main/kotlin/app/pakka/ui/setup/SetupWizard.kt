@@ -35,11 +35,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.pakka.alerts.HomeLabel
 import app.pakka.core.ir.fan.FanEncoders
 import app.pakka.core.ir.tv.StbEncoders
@@ -51,10 +49,10 @@ import app.pakka.setup.SetupChecklist
 import app.pakka.setup.SetupCopy
 import app.pakka.setup.SetupFlow
 import app.pakka.setup.SetupStep
+import app.pakka.ui.theme.PakkaAction
 import app.pakka.ui.theme.PakkaButton
 import app.pakka.ui.theme.PakkaCard
 import app.pakka.ui.theme.PakkaChip
-import app.pakka.ui.theme.PakkaPrimary
 import app.pakka.ui.theme.PakkaScreen
 import app.pakka.ui.theme.PakkaText
 import app.pakka.ui.theme.PakkaTheme
@@ -105,109 +103,106 @@ fun SetupWizard(
         transitionSpec = { stepTransition() }, label = "setup step",
     ) { shown ->
         // The page that is sliding out stays drawn for a moment: it takes no taps, and its Continue and Back act
-        // only while it is the current step, so a quick double tap cannot skip a step.
+        // only while it is the current step, so a quick double tap cannot skip a step. Its system Back is off too.
+        val live = shown == now
         val next = { if (shown == now) advance() }
         val back = { if (shown == now) retreat() }
         val leaving = transition.targetState == EnterExitState.PostExit
+        val t = MaterialTheme.typography
         Box(if (leaving) Modifier.pointerInput(Unit) { blockTaps() } else Modifier) {
-            Page(
-                title = when (shown) {
-                    SetupStep.ABOUT -> "What Pakka does"
-                    SetupStep.MIC -> "Microphone"
-                    SetupStep.PROFILE -> "Who is Pakka for?"
-                    SetupStep.NEXT_STEPS -> "Set up the AC"
-                    SetupStep.DEVICES -> "TV and fan"
-                    SetupStep.FINISH -> "Check and finish"
-                },
-                onBack = if (shown == SetupStep.ABOUT) null else back,
-            ) {
-                when (shown) {
-                    SetupStep.ABOUT -> {
-                        Text("Read this with the parent. Each line has the words to say to them.", 15, color = SetupColors.inkSoft)
-                        SetupCopy.ABOUT.forEach { l ->
-                            PakkaCard(spacing = 4.dp) {
-                                Text(l.english, 17)
-                                Text(l.hinglish, 15, color = SetupColors.inkSoft)
-                            }
-                        }
-                        Primary("We read it together: continue", next)
-                    }
-                    SetupStep.MIC -> {
-                        Text(SetupCopy.MIC, 17)
-                        if (micGranted) {
-                            Text("Microphone access is on.", 16, FontWeight.SemiBold, color = SetupColors.pass)
-                            Primary("Continue", next)
-                        } else {
-                            Primary("Ask for microphone access") {
-                                asked = micAnswers
-                                onAskMic()
-                            }
-                            Button("Not now", next)
+            when (shown) {
+                SetupStep.ABOUT -> Page(
+                    "What Pakka does", null, live, main = PakkaAction("We read it together: continue", onClick = next),
+                    readFirst = "Scroll to the end: read every line with the parent first.",
+                ) {
+                    Text("Read this with the parent. Each line has the words to say to them.", t.bodyMedium, SetupColors.inkSoft)
+                    SetupCopy.ABOUT.forEach { l ->
+                        PakkaCard(spacing = 4.dp) {
+                            Text(l.english, t.bodyLarge)
+                            Text(l.hinglish, t.bodyMedium, SetupColors.inkSoft)
                         }
                     }
-                    SetupStep.PROFILE -> {
-                        var label by remember { mutableStateOf(profile?.label ?: Profile.DEMO.label) }
-                        Text("Alerts name the parent by this word only, never by name.", 15, color = SetupColors.inkSoft)
+                }
+                SetupStep.MIC -> Page(
+                    "Microphone", back, live,
+                    main = if (micGranted) {
+                        PakkaAction("Continue", onClick = next)
+                    } else {
+                        PakkaAction("Ask for microphone access") {
+                            asked = micAnswers
+                            onAskMic()
+                        }
+                    },
+                    others = if (micGranted) emptyList() else listOf(PakkaAction("Not now", onClick = next)),
+                ) {
+                    Text(SetupCopy.MIC, t.bodyLarge)
+                    if (micGranted) Text("Microphone access is on.", t.titleMedium, SetupColors.pass)
+                }
+                SetupStep.PROFILE -> {
+                    var label by remember { mutableStateOf(profile?.label ?: Profile.DEMO.label) }
+                    Page(
+                        "Who is Pakka for?", back, live,
+                        main = PakkaAction("Continue") {
+                            onProfile(Profile(label))
+                            next()
+                        },
+                        others = listOf(
+                            PakkaAction("Use the demo profile (Maa)") {
+                                onProfile(Profile.DEMO)
+                                next()
+                            },
+                        ),
+                    ) {
+                        Text("Alerts name the parent by this word only, never by name.", t.bodyMedium, SetupColors.inkSoft)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             HomeLabel.entries.forEach { l -> Chip(l.name.lowercase().replaceFirstChar { it.uppercase() }, l == label) { label = l } }
                         }
-                        Primary("Continue") {
-                            onProfile(Profile(label))
-                            next()
-                        }
-                        Button("Use the demo profile (Maa)") {
-                            onProfile(Profile.DEMO)
-                            next()
-                        }
                     }
-                    SetupStep.NEXT_STEPS -> {
-                        Text(SetupCopy.PLACEMENT, 17)
+                }
+                SetupStep.NEXT_STEPS -> Page("Set up the AC", back, live, main = PakkaAction("Continue", onClick = next)) {
+                    Text(SetupCopy.PLACEMENT, t.bodyLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PakkaButton("Pair the AC", onClick = onPair)
+                        PakkaButton("Display check", onClick = onCrop)
+                        PakkaButton("Alerts", onClick = onAlerts)
+                        PakkaButton("Power-cut check", onClick = onDrill)
+                    }
+                    Text("Each can be done now or later from the dock (long press). Without pairing, the dock asks for it.", t.bodyMedium, SetupColors.inkSoft)
+                }
+                SetupStep.DEVICES -> Page("TV and fan", back, live, main = PakkaAction("Continue", onClick = next)) {
+                    DevicePicker("TV", SetupCopy.DEVICES_TV, TvEncoders.all.map { it.id }, devices.tv, devices.tvTested, TestDevice.TV, onDevices) {
+                        onDevices.pickTv(it)
+                    }
+                    DevicePicker("set-top box", SetupCopy.DEVICES_STB, StbEncoders.all.map { it.id }, devices.stb, devices.stbTested, TestDevice.STB, onDevices) {
+                        onDevices.pickStb(it)
+                    }
+                    if (devices.stb != null) FavouriteChannels(devices.favourites, onDevices::favourite)
+                    DevicePicker("fan", SetupCopy.DEVICES_FAN, FanEncoders.all.map { it.id }, devices.fan, devices.fanTested, TestDevice.FAN, onDevices) {
+                        onDevices.pickFan(it)
+                    }
+                    if (devices.fan != null && devices.fanTested) {
+                        Text("Does your fan beep when it gets a command from its remote?", t.bodyLarge)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button("Pair the AC", onPair)
-                            Button("Display check", onCrop)
-                            Button("Alerts", onAlerts)
-                            Button("Power-cut check", onDrill)
+                            Chip("Yes, it beeps", devices.fanBeeps == true) { onDevices.fanBeeps(true) }
+                            Chip("No beep", devices.fanBeeps == false) { onDevices.fanBeeps(false) }
                         }
-                        Text("Each can be done now or later from the dock (long press). Without pairing, the dock asks for it.", 14, color = SetupColors.inkSoft)
-                        Primary("Continue", next)
                     }
-                    SetupStep.DEVICES -> {
-                        DevicePicker("TV", SetupCopy.DEVICES_TV, TvEncoders.all.map { it.id }, devices.tv, devices.tvTested, TestDevice.TV, onDevices) {
-                            onDevices.pickTv(it)
+                }
+                SetupStep.FINISH -> Page("Check and finish", back, live, main = PakkaAction("Finish: go to the dock", onClick = onFinish)) {
+                    Text("What is set up now. Anything here can be done later from the dock (long press).", t.bodyMedium, SetupColors.inkSoft)
+                    checklist().forEach { item ->
+                        PakkaCard(spacing = 2.dp) {
+                            Text(
+                                "${item.label}: " + when (item.state) {
+                                    SetupChecklist.State.DONE -> "done"
+                                    SetupChecklist.State.OFF -> "off"
+                                    SetupChecklist.State.MISSING -> "to do"
+                                },
+                                t.titleMedium,
+                                if (item.state == SetupChecklist.State.DONE) SetupColors.pass else SetupColors.ink,
+                            )
+                            Text(item.note, t.bodyMedium, SetupColors.inkSoft)
                         }
-                        DevicePicker("set-top box", SetupCopy.DEVICES_STB, StbEncoders.all.map { it.id }, devices.stb, devices.stbTested, TestDevice.STB, onDevices) {
-                            onDevices.pickStb(it)
-                        }
-                        if (devices.stb != null) FavouriteChannels(devices.favourites, onDevices::favourite)
-                        DevicePicker("fan", SetupCopy.DEVICES_FAN, FanEncoders.all.map { it.id }, devices.fan, devices.fanTested, TestDevice.FAN, onDevices) {
-                            onDevices.pickFan(it)
-                        }
-                        if (devices.fan != null && devices.fanTested) {
-                            Text("Does your fan beep when it gets a command from its remote?", 16)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Chip("Yes, it beeps", devices.fanBeeps == true) { onDevices.fanBeeps(true) }
-                                Chip("No beep", devices.fanBeeps == false) { onDevices.fanBeeps(false) }
-                            }
-                        }
-                        Primary("Continue", next)
-                    }
-                    SetupStep.FINISH -> {
-                        Text("What is set up now. Anything here can be done later from the dock (long press).", 15, color = SetupColors.inkSoft)
-                        checklist().forEach { item ->
-                            PakkaCard(spacing = 2.dp) {
-                                Text(
-                                    "${item.label}: " + when (item.state) {
-                                        SetupChecklist.State.DONE -> "done"
-                                        SetupChecklist.State.OFF -> "off"
-                                        SetupChecklist.State.MISSING -> "to do"
-                                    },
-                                    17, FontWeight.SemiBold,
-                                    color = if (item.state == SetupChecklist.State.DONE) SetupColors.pass else SetupColors.ink,
-                                )
-                                Text(item.note, 15, color = SetupColors.inkSoft)
-                            }
-                        }
-                        Primary("Finish: go to the dock", onFinish)
                     }
                 }
             }
@@ -251,15 +246,16 @@ private fun DevicePicker(
 ) {
     var asking by remember(picked) { mutableStateOf(false) }
     var failed by remember(picked) { mutableStateOf(false) }
+    val t = MaterialTheme.typography
     PakkaCard(spacing = 8.dp) {
-        Text(copy, 16)
+        Text(copy, t.bodyLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("No $noun", picked == null) { onPick(null) }
             ids.forEach { id -> Chip(SetupCopy.name(id), picked == id) { onPick(id) } }
         }
         if (picked == null) return@PakkaCard
         when {
-            tested -> Text("Tested: the $noun reacted.", 16, FontWeight.SemiBold, color = SetupColors.pass)
+            tested -> Text("Tested: the $noun reacted.", t.titleMedium, SetupColors.pass)
             asking -> {
                 Text(
                     when (device) {
@@ -267,16 +263,16 @@ private fun DevicePicker(
                         TestDevice.STB -> "Did the volume bar on the TV go up?"
                         TestDevice.FAN -> "Did the fan change speed?"
                     },
-                    16,
+                    t.bodyLarge,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button("Yes") { asking = false; actions.tested(device, true) }
-                    Button("No") { asking = false; failed = true; actions.tested(device, false) }
+                    PakkaButton("Yes") { asking = false; actions.tested(device, true) }
+                    PakkaButton("No") { asking = false; failed = true; actions.tested(device, false) }
                 }
             }
             else -> {
-                if (failed) Text(SetupCopy.DEVICES_RETRY, 15, color = SetupColors.inkSoft)
-                Button("Test the $noun") { asking = true; actions.test(device) }
+                if (failed) Text(SetupCopy.DEVICES_RETRY, t.bodyMedium, SetupColors.inkSoft)
+                PakkaButton("Test the $noun") { asking = true; actions.test(device) }
             }
         }
     }
@@ -285,12 +281,13 @@ private fun DevicePicker(
 /** Five channel-number boxes, digits only; each is saved as typed (an empty box clears its slot). */
 @Composable
 private fun FavouriteChannels(saved: Map<Int, String>, onChange: (Int, String?) -> Unit) {
+    val t = MaterialTheme.typography
     PakkaCard(spacing = 8.dp) {
-        Text(SetupCopy.DEVICES_FAVOURITES, 16)
+        Text(SetupCopy.DEVICES_FAVOURITES, t.bodyLarge)
         for (slot in 1..Favourites.SLOTS) {
             var text by remember(slot) { mutableStateOf(saved[slot] ?: "") }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("$slot", 17, FontWeight.SemiBold)
+                Text("$slot", t.titleMedium)
                 OutlinedTextField(
                     value = text,
                     onValueChange = { v ->
@@ -299,7 +296,7 @@ private fun FavouriteChannels(saved: Map<Int, String>, onChange: (Int, String?) 
                     },
                     modifier = Modifier.widthIn(min = 120.dp).semantics { contentDescription = "Favourite channel $slot, channel number" },
                     placeholder = { androidx.compose.material3.Text("Channel no.") },
-                    textStyle = TextStyle(fontSize = 17.sp),
+                    textStyle = t.bodyLarge,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     shape = MaterialTheme.shapes.small,
@@ -320,21 +317,32 @@ fun MicDisclosure(micAnswers: Int, onAskMic: () -> Unit, onDone: () -> Unit) {
             done()
         }
     }
-    Page("Microphone", onBack = null) {
-        Text(SetupCopy.MIC, 17)
-        Primary("Ask for microphone access") {
+    Page(
+        "Microphone", onBack = null,
+        main = PakkaAction("Ask for microphone access") {
             asked = micAnswers
             onAskMic()
-        }
-        Button("Not now", onDone)
+        },
+        others = listOf(PakkaAction("Not now", onClick = onDone)),
+    ) {
+        Text(SetupCopy.MIC, MaterialTheme.typography.bodyLarge)
     }
 }
 
+/** One wizard page; [backEnabled] is false on the page sliding out, so only the current page answers Back (G6). */
 @Composable
-private fun Page(title: String, onBack: (() -> Unit)?, body: @Composable () -> Unit) = PakkaScreen(title, onBack) { body() }
+private fun Page(
+    title: String,
+    onBack: (() -> Unit)?,
+    backEnabled: Boolean = true,
+    main: PakkaAction? = null,
+    others: List<PakkaAction> = emptyList(),
+    readFirst: String? = null,
+    body: @Composable () -> Unit,
+) = PakkaScreen(title, onBack, backEnabled = backEnabled, main = main, others = others, readFirst = readFirst) { body() }
 
 @Composable
-private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) = PakkaText(text, size, weight, color)
+private fun Text(text: String, style: TextStyle = MaterialTheme.typography.bodyLarge, color: Color = SetupColors.ink) = PakkaText(text, style, color)
 
 /** Swallows every touch before the page's own buttons see it. */
 private suspend fun PointerInputScope.blockTaps() {
@@ -342,13 +350,6 @@ private suspend fun PointerInputScope.blockTaps() {
         while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }
-
-@Composable
-private fun Button(label: String, onClick: () -> Unit) = PakkaButton(label, onClick = onClick)
-
-/** UI-UX §4.3: the main action. */
-@Composable
-private fun Primary(label: String, onClick: () -> Unit) = PakkaPrimary(label, onClick = onClick)
 
 @Composable
 private fun Chip(label: String, on: Boolean, onClick: () -> Unit) = PakkaChip(label, on, onClick = onClick)

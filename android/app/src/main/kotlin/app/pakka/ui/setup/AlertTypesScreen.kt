@@ -4,11 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import app.pakka.alerts.HomeLabel
 import app.pakka.core.alerts.FaultType
@@ -41,11 +42,12 @@ fun labelName(l: HomeLabel): String = when (l) {
 @Composable
 fun AlertTypes(label: HomeLabel, allowed: Set<FaultType>, enabled: Boolean, onChange: (FaultType, Boolean) -> Unit) {
     val c = SetupColors
+    val t = MaterialTheme.typography
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("What the child gets about ${labelName(label)}, and when", 18, FontWeight.SemiBold)
-        Text("Read each one to the parent. The parent's own tap on \"Haan\" is the yes; nothing else turns an alert on.", 14, color = c.inkSoft)
+        Text("What the child gets about ${labelName(label)}, and when", t.titleMedium)
+        Text("Read each one to the parent. The parent's own tap on \"Haan\" is the yes; nothing else turns an alert on.", t.bodyMedium, c.inkSoft)
         FaultType.entries.forEach { type ->
-            val t = ALERT_TEXT.getValue(type)
+            val a = ALERT_TEXT.getValue(type)
             val on = type in allowed
             PakkaCard(selected = on) {
                 Row(
@@ -53,22 +55,24 @@ fun AlertTypes(label: HomeLabel, allowed: Set<FaultType>, enabled: Boolean, onCh
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("\"${t.hinglish}\"", 17, FontWeight.Medium)
-                        Text(t.english + if (t.raisedYet) "" else " (not raised by this build yet)", 13, color = c.inkSoft)
+                        Text("\"${a.hinglish}\"", t.titleMedium)
+                        Text(a.english + if (a.raisedYet) "" else " (not raised by this build yet)", t.bodySmall, c.inkSoft)
                     }
                     Choice("Haan", on, enabled) { onChange(type, true) }
                     Choice("Nahi", !on, enabled) { onChange(type, false) }
                 }
             }
         }
-        Text("Night alerts (10 pm to 6 am) wait on the phone until 6 am and say only \"raat mein\".", 14)
-        Text("No voice, video, photo, or when anyone is awake is ever sent.", 14)
-        Text("Not an emergency service: call 112. Elderline 14567 (8 am–8 pm).", 15, FontWeight.SemiBold, color = c.fault)
+        Text("Night alerts (10 pm to 6 am) wait on the phone until 6 am and say only \"raat mein\".", t.bodyMedium)
+        Text("No voice, video, photo, or when anyone is awake is ever sent.", t.bodyMedium)
+        Text("Not an emergency service: call 112. Elderline 14567 (8 am–8 pm).", t.titleMedium, c.fault)
     }
 }
 
+/** The parent's Haan or Nahi: a bigger label than other chips. */
 @Composable
-private fun Choice(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) = PakkaChip(label, selected, enabled, size = 18, onClick = onClick)
+private fun Choice(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) =
+    PakkaChip(label, selected, enabled, style = MaterialTheme.typography.titleMedium, onClick = onClick)
 
 @Composable
-private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) = PakkaText(text, size, weight, color)
+private fun Text(text: String, style: TextStyle = MaterialTheme.typography.bodyLarge, color: Color = SetupColors.ink) = PakkaText(text, style, color)

@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -99,12 +100,16 @@ class DockActivity : ComponentActivity() {
         )[DockViewModel::class.java]
     }
 
+    /** True while the dock itself is on screen: Back is consumed there and passed to every other screen (G6). */
+    @Volatile private var dockShown = false
+
     /** The runner supplies the phase (what a tap means) and takes the actions. */
     private val router = KeyRouter(
         gate = TapGate(),
         phase = { vm.phase },
         onAction = { Log.i(TAG, "tap: $it"); vm.onTapAction(it) },
         now = { SystemClock.elapsedRealtime() },
+        passBack = { !dockShown },
     )
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -149,7 +154,10 @@ class DockActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Targeting 36, predictive back may never reach dispatchKeyEvent: swallow it here too.
+        // The fallback for Back where there is nowhere to go back to (the dock, the opening setup page, the start-up mic
+        // page, the states gallery): it does nothing, so Back never leaves the app. Targeting 36, predictive back may
+        // never reach dispatchKeyEvent, so the dock relies on this too. A screen with a back arrow answers Back through
+        // its own BackHandler (PakkaScreen), which is registered later and so takes precedence over this one.
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = Unit
         })
@@ -328,6 +336,11 @@ class DockActivity : ComponentActivity() {
                         onDone = { start = SetupFlow.Start.DOCK },
                     )
                     else -> {
+                        // Only here is Back consumed by the key router (G6).
+                        DisposableEffect(Unit) {
+                            dockShown = true
+                            onDispose { dockShown = false }
+                        }
                         val ui by vm.ui.collectAsState()
                         val night by vm.night.collectAsState()
                         val chupOn by vm.chupOn.collectAsState()

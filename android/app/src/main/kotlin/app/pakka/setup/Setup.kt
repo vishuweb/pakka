@@ -97,7 +97,8 @@ object SetupChecklist {
         if (mic) Item("Microphone", State.DONE, "on")
         else Item("Microphone", State.MISSING, "off: presses still work, but nothing is heard"),
         when {
-            ac != null -> Item("AC", State.DONE, ac)
+            // Demo mode sends only to the virtual AC, which acts as the paired brand.
+            ac != null -> Item("AC", State.DONE, if (demo) "the virtual AC (demo mode), acting as ${SetupCopy.acName(ac)}" else SetupCopy.acName(ac))
             demo -> Item("AC", State.DONE, "the virtual AC (demo mode)")
             else -> Item("AC", State.MISSING, "not paired: the dock will ask for pairing")
         },
@@ -202,6 +203,21 @@ object SetupCopy {
 
     /** A device's name for the child: "LG", not "LG_TV". */
     fun name(id: String): String = NAMES[id] ?: id
+
+    /**
+     * An AC family's brand for the child: "Voltas", never the id ("VOLTAS_122LZF"). A family without a brand of its
+     * own here reads as the leading word of its id in title case ("HITACHI_AC1" is "Hitachi"), so no id is ever shown.
+     */
+    fun acName(id: String): String = when {
+        id.startsWith("LG") -> "LG"
+        id.startsWith("VOLTAS") -> "Voltas"
+        id.startsWith("DAIKIN") -> "Daikin"
+        id.startsWith("SAMSUNG") -> "Samsung"
+        id == "MIDEA" -> "Midea"
+        id == "GREE" -> "Gree"
+        id == "COOLIX" -> "Coolix"
+        else -> id.substringBefore('_').lowercase().replaceFirstChar { it.uppercase() }
+    }
 
     /** A10 Step 3 (FR-PWR-6): the power-cut check. */
     const val DRILL_HOW =

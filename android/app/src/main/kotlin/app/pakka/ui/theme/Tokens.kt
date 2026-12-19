@@ -99,8 +99,8 @@ val NightBedside = BedsidePalette(
 fun bedsidePalette(night: Boolean) = if (night) NightBedside else DayBedside
 
 /**
- * Setup and settings screens: Material 3 roles from [PakkaTheme], so dynamic colour and dark mode reach every
- * screen. Read inside composables only. [pass] stays green (success must not take the wallpaper's hue).
+ * Setup and settings screens: Material 3 roles from [PakkaTheme], whose colours come from Pakka amber, light or dark.
+ * Read inside composables only. [pass] stays green: it is not derived from amber.
  */
 object SetupColors {
     val ink: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurface
@@ -114,8 +114,8 @@ object SetupColors {
     val fault: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.error
 }
 
-private val PassLight = Color(0xFF146C2E)
-private val PassDark = Color(0xFF6DD58C)
+internal val PassLight = Color(0xFF146C2E)
+internal val PassDark = Color(0xFF6DD58C)
 
 /** UI-UX §3.3 and §3.4: dock sizes in physical millimetres. */
 object DockDimens {

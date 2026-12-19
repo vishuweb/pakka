@@ -32,6 +32,20 @@ class KeyRouterTest {
         assertEquals(emptyList(), actions)
     }
 
+    /** G6: off the dock, Back reaches the screen (it does what the screen's back arrow does); on the dock it is still consumed. */
+    @Test
+    fun backIsPassedToTheScreenOffTheDock() {
+        var onDock = false
+        val r = KeyRouter(TapGate(), { phase }, { actions += it }, { now }, passBack = { !onDock })
+        assertFalse(r.onKey(KeyEvent.KEYCODE_BACK, KeyEvent.ACTION_DOWN))
+        assertFalse(r.onKey(KeyEvent.KEYCODE_BACK, KeyEvent.ACTION_UP))
+        assertEquals(emptyList(), actions)
+        onDock = true
+        assertTrue(r.onKey(KeyEvent.KEYCODE_BACK, KeyEvent.ACTION_DOWN))
+        assertTrue(r.onKey(KeyEvent.KEYCODE_BACK, KeyEvent.ACTION_UP))
+        assertEquals(emptyList(), actions)
+    }
+
     @Test
     fun aSecondPressWithinTheGateIsConsumedAndIgnored() {
         assertTrue(down(KeyEvent.KEYCODE_VOLUME_UP))

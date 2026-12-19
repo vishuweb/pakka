@@ -21,10 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.pakka.trace.TraceSummary
 import app.pakka.ui.theme.PakkaButton
 import app.pakka.ui.theme.PakkaCard
@@ -94,6 +92,7 @@ fun DebugOverlay(
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
     val c = SetupColors
+    val t = MaterialTheme.typography
     PakkaScreen(
         "Debug", onBack = onClose, scrollable = false, spacing = 8.dp,
         actions = { PakkaIconButton(PakkaIcons.Refresh, "Refresh", onClick = onRefresh) },
@@ -104,80 +103,80 @@ fun DebugOverlay(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val thermal = info.thermalHeadroom?.takeIf { !it.isNaN() }?.let { "%.2f".format(it) } ?: "not reported"
-                    Text("Thermal headroom $thermal · IR emitter ${if (info.hasIrEmitter) "yes" else "no"} · off-time ${info.offTime ?: "none"}", 14)
+                    Text("Thermal headroom $thermal · IR emitter ${if (info.hasIrEmitter) "yes" else "no"} · off-time ${info.offTime ?: "none"}", t.bodyMedium)
                     Line {
                         val demo = when {
                             !info.hasIrEmitter -> "Demo mode: on (no IR emitter)"
                             info.demoActive -> "Demo mode: on"
                             else -> "Demo mode: off"
                         }
-                        Text(demo, 14)
+                        Text(demo, t.bodyMedium)
                         if (info.hasIrEmitter) {
-                            Button(if (info.demoSwitchedOn) "Switch off" else "Switch on") { onDemo(!info.demoSwitchedOn) }
-                            if (info.demoSwitchedOn != info.demoActive) Text("(after a restart)", 12)
+                            Tonal(if (info.demoSwitchedOn) "Switch off" else "Switch on") { onDemo(!info.demoSwitchedOn) }
+                            if (info.demoSwitchedOn != info.demoActive) Text("(after a restart)", t.bodySmall)
                         }
                     }
                     if (info.demoActive) {
                         // The demo's failure path: unplugged, the virtual AC stops answering, so the dock reports a failure.
                         Line {
-                            Text(if (info.acUnplugged) "Virtual AC: unplugged (commands fail)" else "Virtual AC: plugged in", 14)
-                            Button(if (info.acUnplugged) "Plug in" else "Unplug") { onUnplug(!info.acUnplugged) }
+                            Text(if (info.acUnplugged) "Virtual AC: unplugged (commands fail)" else "Virtual AC: plugged in", t.bodyMedium)
+                            Tonal(if (info.acUnplugged) "Plug in" else "Unplug") { onUnplug(!info.acUnplugged) }
                         }
-                        Text(UNPLUG_NOTE, 12, color = c.inkSoft)
+                        Text(UNPLUG_NOTE, t.bodySmall, color = c.inkSoft)
                     }
                     Line {
-                        Button("States gallery", onGallery)
-                        Button("Export trace", onExport)
-                        if (info.hasIrEmitter) Button("IR bench", onBench)
-                        info.ir?.let { Text("IR: $it", 12, color = c.inkSoft) }
+                        Tonal("States gallery", onGallery)
+                        Tonal("Export trace", onExport)
+                        if (info.hasIrEmitter) Tonal("IR bench", onBench)
+                        info.ir?.let { Text("IR: $it", t.bodySmall, color = c.inkSoft) }
                     }
                     Line {
-                        Text("AC: ${info.acFamily ?: "not paired"}", 14)
-                        Button("Pair the AC", onPair)
+                        Text("AC: ${info.acFamily ?: "not paired"}", t.bodyMedium)
+                        Tonal("Pair the AC", onPair)
                     }
                     Line {
-                        Text("Alerts: ${info.alerts}", 14)
-                        Button("Alerts", onAlerts)
+                        Text("Alerts: ${info.alerts}", t.bodyMedium)
+                        Tonal("Alerts", onAlerts)
                     }
                     Line {
-                        Text("Display: ${info.display}", 14)
-                        Button("Display crop", onCrop)
+                        Text("Display: ${info.display}", t.bodyMedium)
+                        Tonal("Display crop", onCrop)
                     }
                     Line {
-                        Button("Set up again", onSetup)
-                        Button("Power-cut check", onDrill)
+                        Tonal("Set up again", onSetup)
+                        Tonal("Power-cut check", onDrill)
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Force a family:", 13)
-                        families.forEach { id -> Button(id) { onForce(id) } }
-                        Button("Forget") { onForce(null) }
+                        Text("Force a family:", t.bodySmall)
+                        families.forEach { id -> Tonal(id) { onForce(id) } }
+                        Tonal("Forget") { onForce(null) }
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(info.devices + ":", 13)
-                        tvs.forEach { id -> Button(id) { onTv(id) } }
-                        Button("No TV") { onTv(null) }
-                        fans.forEach { id -> Button(id) { onFan(id) } }
-                        Button("No fan") { onFan(null) }
+                        Text(info.devices + ":", t.bodySmall)
+                        tvs.forEach { id -> Tonal(id) { onTv(id) } }
+                        Tonal("No TV") { onTv(null) }
+                        fans.forEach { id -> Tonal(id) { onFan(id) } }
+                        Tonal("No fan") { onFan(null) }
                     }
                     Line {
-                        Text("Model: ${info.model}", 14)
-                        Button("Pick the model file", onPickModel)
-                        revisions.forEachIndexed { i, r -> Button("Download $r (Wi-Fi)") { onDownload(i) } }
+                        Text("Model: ${info.model}", t.bodyMedium)
+                        Tonal("Pick the model file", onPickModel)
+                        revisions.forEachIndexed { i, r -> Tonal("Download $r (Wi-Fi)") { onDownload(i) } }
                     }
-                    info.modelNote?.let { Text(it, 12, color = c.inkSoft) }
+                    info.modelNote?.let { Text(it, t.bodySmall, color = c.inkSoft) }
                     info.testSet?.let { status ->
                         // A18 Step 3: only the eval build has this row. Switching on is a second step after the consent text.
                         var asking by remember { mutableStateOf(false) }
                         Line {
-                            Text("Test set (eval build): $status", 14)
-                            if (status.startsWith("on")) Button("Switch off") { onTestSet(false) } else if (!asking) Button("Switch on…") { asking = true }
+                            Text("Test set (eval build): $status", t.bodyMedium)
+                            if (status.startsWith("on")) Tonal("Switch off") { onTestSet(false) } else if (!asking) Tonal("Switch on…") { asking = true }
                         }
                         if (evalActions.isNotEmpty()) {
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Eval:", 13)
-                                evalActions.forEachIndexed { i, a -> Button(a) { onEval(i) } }
+                                Text("Eval:", t.bodySmall)
+                                evalActions.forEachIndexed { i, a -> Tonal(a) { onEval(i) } }
                             }
-                            info.eval?.let { Text(it, 12, color = c.inkSoft) }
+                            info.eval?.let { Text(it, t.bodySmall, color = c.inkSoft) }
                         }
                         if (asking && !status.startsWith("on")) {
                             AlertDialog(
@@ -190,18 +189,18 @@ fun DebugOverlay(
                         }
                     }
                     var typed by remember { mutableStateOf("") }
-                    Text("Typed command", 14)
+                    Text("Typed command", t.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             typed, { typed = it }, Modifier.weight(1f), singleLine = true,
-                            textStyle = TextStyle(fontSize = 15.sp), shape = MaterialTheme.shapes.small,
+                            textStyle = t.bodyMedium, shape = MaterialTheme.shapes.small,
                         )
-                        Button("Send typed") {
+                        Tonal("Send typed") {
                             onTyped(typed.trim())
                             typed = ""
                         }
                     }
-                    Text("Last ${traces.size} actions, newest first", 14, FontWeight.Medium)
+                    Text("Last ${traces.size} actions, newest first", t.titleSmall)
                 }
             }
             items(traces) { line ->
@@ -212,10 +211,10 @@ fun DebugOverlay(
                     Text(
                         "$at · ${s.path ?: "?"} · ${s.verify ?: "nothing sent"}${if (s.simulated) " (simulated)" else ""} · " +
                             "total ${s.totalMs ?: "?"} ms · IR ${s.irMs ?: "-"} ms · beep +${s.beepDelays.ifEmpty { "-" }} ms · retries ${s.retries ?: 0}",
-                        13,
+                        t.bodySmall,
                     )
-                    s.calls?.let { Text("model: $it", 12, color = c.inkSoft) }
-                    s.readback?.takeIf { it.isNotEmpty() }?.let { Text("read-back: $it", 12, color = c.inkSoft) }
+                    s.calls?.let { Text("model: $it", t.bodySmall, color = c.inkSoft) }
+                    s.readback?.takeIf { it.isNotEmpty() }?.let { Text("read-back: $it", t.bodySmall, color = c.inkSoft) }
                 }
             }
         }
@@ -245,10 +244,10 @@ private const val TEST_SET_CONSENT =
         "deletes the folder."
 
 @Composable
-private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) = PakkaText(text, size, weight, color)
+private fun Text(text: String, style: TextStyle = MaterialTheme.typography.bodyLarge, color: Color = SetupColors.ink) = PakkaText(text, style, color)
 
 @Composable
-private fun Button(label: String, onClick: () -> Unit) = PakkaButton(label, size = 14, onClick = onClick)
+private fun Tonal(label: String, onClick: () -> Unit) = PakkaButton(label, onClick = onClick)
 
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.Spacer() = androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))

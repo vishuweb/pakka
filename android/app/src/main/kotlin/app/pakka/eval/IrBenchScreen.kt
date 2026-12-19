@@ -2,6 +2,7 @@ package app.pakka.eval
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -11,7 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.pakka.core.ir.Encoders
@@ -68,28 +69,29 @@ fun IrBenchScreen(
     val chosen = BENCH_FRAMES[frame]
 
     PakkaScreen("IR bench", onBack = onClose, backEnabled = !running, spacing = 10.dp) {
+        val t = MaterialTheme.typography
         Text(
             "IR emitter: ${if (info.hasEmitter) "yes" else "no"} · carriers: " +
                 (info.carriers.takeIf { it.isNotEmpty() }?.joinToString { "${it.first / 1000}–${it.last / 1000} kHz" } ?: "none reported"),
-            15,
+            t.bodyMedium,
         )
-        Text("Kernel ${info.kernel.ifEmpty { "unknown" }}", 13, color = c.inkSoft)
+        Text("Kernel ${info.kernel.ifEmpty { "unknown" }}", t.bodySmall, color = c.inkSoft)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            Text("Longest frame: ${info.capUs / 1000} ms (${if (info.capInferred) "inferred from the kernel" else "set by hand"})", 15)
-            Button("500 ms") { onCap(IrCap.LIRC_OLD_US) }
-            Button("1 s") { onCap(IrCap.LIRC_NEW_US) }
-            Button("Inferred") { onCap(null) }
+            Text("Longest frame: ${info.capUs / 1000} ms (${if (info.capInferred) "inferred from the kernel" else "set by hand"})", t.bodyMedium)
+            Tonal("500 ms") { onCap(IrCap.LIRC_OLD_US) }
+            Tonal("1 s") { onCap(IrCap.LIRC_NEW_US) }
+            Tonal("Inferred") { onCap(null) }
         }
-        Text("A change to the longest frame applies after a restart.", 12, color = c.inkSoft)
-        Text("Return lag: ${info.returnLagNs?.let { ms(it) + " ms (measured)" } ?: "not measured: a frame's end is taken as the call's return"}", 15)
+        Text("A change to the longest frame applies after a restart.", t.bodySmall, color = c.inkSoft)
+        Text("Return lag: ${info.returnLagNs?.let { ms(it) + " ms (measured)" } ?: "not measured: a frame's end is taken as the call's return"}", t.bodyMedium)
 
-        Text("Frame", 16, FontWeight.Medium)
+        Text("Frame", t.titleMedium)
         Chips(BENCH_FRAMES.map { it.label }, frame) { frame = it; result = null }
-        Text("${chosen.pattern.timingsUs.size} entries, ${ms(chosen.pattern.durationUs * 1_000)} ms at ${chosen.pattern.carrierHz / 1000} kHz", 13, color = c.inkSoft)
-        Text("Times", 16, FontWeight.Medium)
+        Text("${chosen.pattern.timingsUs.size} entries, ${ms(chosen.pattern.durationUs * 1_000)} ms at ${chosen.pattern.carrierHz / 1000} kHz", t.bodySmall, color = c.inkSoft)
+        Text("Times", t.titleMedium)
         Chips(listOf("1", "5", "20"), listOf(1, 5, 20).indexOf(count)) { count = listOf(1, 5, 20)[it] }
-        Text("For the 20-frame lag test, point the phone away from the AC and the TV: an AC frame turns the AC on at 26, and a TV frame toggles the TV.", 13, color = c.inkSoft)
-        Button(if (running) "Sending…" else "Send", enabled = info.hasEmitter && !running) {
+        Text("For the 20-frame lag test, point the phone away from the AC and the TV: an AC frame turns the AC on at 26, and a TV frame toggles the TV.", t.bodySmall, color = c.inkSoft)
+        Tonal(if (running) "Sending…" else "Send", enabled = info.hasEmitter && !running) {
             running = true
             scope.launch {
                 result = runCatching { run(chosen, count) }.getOrNull()
@@ -101,12 +103,12 @@ fun IrBenchScreen(
             Text(
                 "${r.sends.size - r.errors} of ${r.sends.size} sent" +
                     (if (r.errors > 0) ", errors: ${r.sends.mapNotNull { it.error }.distinct().joinToString()}" else ""),
-                16, FontWeight.Medium, color = if (r.errors == 0) c.pass else c.fault,
+                t.titleMedium, if (r.errors == 0) c.pass else c.fault,
             )
             if (lags.isNotEmpty()) {
-                Text("Return lag: median ${ms(r.medianLagNs!!)} ms, ${ms(lags.min())}–${ms(lags.max())} ms", 15)
-                Text(lags.joinToString(" ") { ms(it) }, 12, color = c.inkSoft)
-                Button("Keep ${ms(r.medianLagNs!!)} ms as the return lag") { onKeepLag(r.medianLagNs!!) }
+                Text("Return lag: median ${ms(r.medianLagNs!!)} ms, ${ms(lags.min())}–${ms(lags.max())} ms", t.bodyMedium)
+                Text(lags.joinToString(" ") { ms(it) }, t.bodySmall, color = c.inkSoft)
+                Tonal("Keep ${ms(r.medianLagNs!!)} ms as the return lag") { onKeepLag(r.medianLagNs!!) }
             }
         }
     }
@@ -115,13 +117,13 @@ fun IrBenchScreen(
 private fun ms(ns: Long) = String.format(Locale.ROOT, "%.1f", ns / 1e6)
 
 @Composable
-private fun Chips(labels: List<String>, selected: Int, onPick: (Int) -> Unit) = PakkaChipRow(labels, selected, size = 14, onPick = onPick)
+private fun Chips(labels: List<String>, selected: Int, onPick: (Int) -> Unit) = PakkaChipRow(labels, selected, onPick = onPick)
 
 @Composable
-private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) = PakkaText(text, size, weight, color)
+private fun Text(text: String, style: TextStyle = MaterialTheme.typography.bodyLarge, color: Color = SetupColors.ink) = PakkaText(text, style, color)
 
 @Composable
-private fun Button(label: String, enabled: Boolean = true, onClick: () -> Unit) = PakkaButton(label, enabled, size = 15, onClick = onClick)
+private fun Tonal(label: String, enabled: Boolean = true, onClick: () -> Unit) = PakkaButton(label, enabled, onClick = onClick)
 
 @Preview(widthDp = 720, heightDp = 340)
 @Composable

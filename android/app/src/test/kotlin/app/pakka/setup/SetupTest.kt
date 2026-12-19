@@ -1,6 +1,7 @@
 package app.pakka.setup
 
 import app.pakka.alerts.HomeLabel
+import app.pakka.core.ir.Encoders
 import app.pakka.core.ir.fan.FanEncoders
 import app.pakka.core.ir.tv.StbEncoders
 import app.pakka.core.ir.tv.TvEncoders
@@ -130,6 +131,43 @@ class SetupTest {
         ).associate { it.label to it.state }
         assertEquals(SetupChecklist.State.DONE, demo["AC"], "demo mode runs the virtual AC")
         assertEquals(SetupChecklist.State.OFF, demo["Power-cut check"], "not done: recovery stays off")
+    }
+
+    @Test
+    fun theFinishListNamesTheAcBrandNotItsId() {
+        val ac = SetupChecklist.items(
+            mic = true, ac = "VOLTAS_122LZF", demo = false, crop = false, tv = null, tvTested = false,
+            fan = null, fanTested = false, drill = null, alerts = false,
+            stb = null, stbTested = false, favourites = 0,
+        ).first { it.label == "AC" }
+        assertEquals("Voltas", ac.note)
+    }
+
+    /** Demo mode sends only to the virtual AC, so a paired brand there is the virtual AC acting as it, and says so. */
+    @Test
+    fun inDemoModeTheFinishListSaysTheAcIsVirtual() {
+        val ac = SetupChecklist.items(
+            mic = true, ac = "VOLTAS_122LZF", demo = true, crop = false, tv = null, tvTested = false,
+            fan = null, fanTested = false, drill = null, alerts = false,
+            stb = null, stbTested = false, favourites = 0,
+        ).first { it.label == "AC" }
+        assertEquals(SetupChecklist.State.DONE, ac.state)
+        assertTrue("virtual AC" in ac.note && "demo" in ac.note, ac.note)
+        assertTrue("Voltas" in ac.note && "VOLTAS" !in ac.note, ac.note)
+    }
+
+    /** G1: an AC is named by its brand, never by a raw id; an id with no brand of its own reads as its leading word. */
+    @Test
+    fun acNamesNeverShowARawId() {
+        for (id in Encoders.all.map { it.id } + Encoders.toggleOnly) {
+            val name = SetupCopy.acName(id)
+            assertTrue(Regex("^(LG|[A-Z][a-z]+)$").matches(name), "$id reads as \"$name\"")
+        }
+        assertEquals("LG", SetupCopy.acName("LG2"))
+        assertEquals("Voltas", SetupCopy.acName("VOLTAS_122LZF"))
+        assertEquals("Daikin", SetupCopy.acName("DAIKIN280"))
+        assertEquals("Hitachi", SetupCopy.acName("HITACHI_AC1"))
+        assertEquals("Whirlpool", SetupCopy.acName("WHIRLPOOL"))
     }
 
     @Test

@@ -1,11 +1,10 @@
 package app.pakka.ui.setup
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,7 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -24,8 +23,8 @@ import app.pakka.alerts.Registration
 import app.pakka.alerts.RelayAccount
 import app.pakka.core.alerts.FaultType
 import app.pakka.ui.dock.QrCode
-import app.pakka.ui.theme.PakkaButton
-import app.pakka.ui.theme.PakkaChip
+import app.pakka.ui.theme.PakkaAction
+import app.pakka.ui.theme.PakkaChipRow
 import app.pakka.ui.theme.PakkaField
 import app.pakka.ui.theme.PakkaScreen
 import app.pakka.ui.theme.PakkaText
@@ -74,42 +73,48 @@ fun ConsentScreen(
         }
     }
 
-    PakkaScreen("Alerts", onBack = onClose, backEnabled = !busy, spacing = 12.dp) {
-        Text("AC, TV and fan control works offline; only alerts need data. Not an emergency service: call 112.", 14, color = c.inkSoft)
-        val account = view.account
+    val account = view.account
+    // Before registering, "Register" is the main button. After, "Done" only closes the screen: each alert type is
+    // still switched on only by the parent's own "Haan" chip.
+    val main = if (account == null) {
+        PakkaAction(if (busy) "Registering…" else "Register", enabled = !busy && url.isNotBlank()) {
+            act { onRegister(label, url, bot.ifBlank { null }) }
+        }
+    } else {
+        PakkaAction("Done", enabled = !busy, onClick = onClose)
+    }
+    val others = if (account == null) emptyList() else listOf(PakkaAction("Turn alerts off (talking remote only)", enabled = !busy) { act { onOff() } })
+
+    PakkaScreen("Alerts", onBack = onClose, backEnabled = !busy, spacing = 12.dp, main = main, others = others) {
+        val t = MaterialTheme.typography
+        Text("AC, TV and fan control works offline; only alerts need data. Not an emergency service: call 112.", t.bodyMedium, c.inkSoft)
         if (account == null) {
-            Text("1. Register this home", 18, FontWeight.SemiBold)
-            Text("Who is this Pakka for? Only this word is stored, never a name.", 14)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                HomeLabel.entries.forEach { l -> Chip(labelName(l), l == label) { label = l } }
-            }
+            Text("1. Register this home", t.titleMedium)
+            Text("Who is this Pakka for? Only this word is stored, never a name.", t.bodyMedium)
+            PakkaChipRow(HomeLabel.entries.map(::labelName), HomeLabel.entries.indexOf(label)) { label = HomeLabel.entries[it] }
             Field("Relay address", url, "https://…", KeyboardType.Uri) { url = it }
             Field("Telegram bot (optional)", bot, "bot name, without @", KeyboardType.Ascii) { bot = it }
-            Button(if (busy) "Registering…" else "Register", enabled = !busy && url.isNotBlank()) {
-                act { onRegister(label, url, bot.ifBlank { null }) }
-            }
         } else {
-            Text("Registered as ${labelName(account.label)}", 18, FontWeight.SemiBold, color = c.pass)
+            Text("Registered as ${labelName(account.label)}", t.titleMedium, c.pass)
             childLink(view)?.let { link ->
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     QrCode(link, sizeMm = 28f)
                     Column(Modifier.width(360.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("The child scans this with their own phone.", 15)
+                        Text("The child scans this with their own phone.", t.bodyMedium)
                         if (view.botName != null && account.registration.linkCode.isNotEmpty()) {
-                            Text("It opens the bot; Start links the chat (code ${account.registration.linkCode}, once, within 24 h).", 13, color = c.inkSoft)
+                            Text("It opens the bot; Start links the chat (code ${account.registration.linkCode}, once, within 24 h).", t.bodySmall, c.inkSoft)
                         }
-                        if (account.registration.childUrl.isNotEmpty()) Text("Open faults: ${account.registration.childUrl}", 12, color = c.inkSoft)
+                        if (account.registration.childUrl.isNotEmpty()) Text("Open faults: ${account.registration.childUrl}", t.bodySmall, c.inkSoft)
                     }
                 }
             }
-            Text("2. The parent approves each alert", 18, FontWeight.SemiBold)
+            Text("2. The parent approves each alert", t.titleMedium)
             AlertTypes(account.label, view.allowed, enabled = !busy) { type, on ->
                 act { onAllowed(if (on) view.allowed + type else view.allowed - type) }
             }
-            if (view.waiting > 0) Text("${view.waiting} alert(s) waiting on the phone for the relay.", 14, color = c.inkSoft)
-            Button("Turn alerts off (talking remote only)", enabled = !busy) { act { onOff() } }
+            if (view.waiting > 0) Text("${view.waiting} alert(s) waiting on the phone for the relay.", t.bodyMedium, c.inkSoft)
         }
-        note?.let { Text(it, 15, color = if (it.startsWith("Saved") || it.startsWith("Registered") || it.startsWith("Alerts are off")) c.pass else c.fault) }
+        note?.let { Text(it, t.bodyMedium, if (it.startsWith("Saved") || it.startsWith("Registered") || it.startsWith("Alerts are off")) c.pass else c.fault) }
     }
 }
 
@@ -117,13 +122,7 @@ fun ConsentScreen(
 private fun Field(label: String, value: String, hint: String, type: KeyboardType, onChange: (String) -> Unit) = PakkaField(label, value, hint, type, onChange)
 
 @Composable
-private fun Chip(label: String, on: Boolean, onClick: () -> Unit) = PakkaChip(label, on, onClick = onClick)
-
-@Composable
-private fun Text(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color = SetupColors.ink) = PakkaText(text, size, weight, color)
-
-@Composable
-private fun Button(label: String, enabled: Boolean = true, onClick: () -> Unit) = PakkaButton(label, enabled, onClick = onClick)
+private fun Text(text: String, style: TextStyle = MaterialTheme.typography.bodyLarge, color: Color = SetupColors.ink) = PakkaText(text, style, color)
 
 @Preview(widthDp = 720, heightDp = 600)
 @Composable
