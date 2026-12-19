@@ -53,6 +53,17 @@ class VirtualAc(
 
     val state: StateFlow<AcState> = _state.asStateFlow()
 
+    private val _unplugged = MutableStateFlow(false)
+
+    /**
+     * Unplugged from the debug overlay, so the failure path can be shown on a phone without IR: like a real AC with
+     * no power, it ignores every frame. Off at start and never saved, so a restart plugs it back in.
+     */
+    val unplugged: StateFlow<Boolean> = _unplugged.asStateFlow()
+
+    /** Unplug ([on]) or plug back in. While unplugged [receive] is false, the state stays and no beep is scheduled. */
+    fun unplug(on: Boolean) = synchronized(lock) { _unplugged.value = on }
+
     /** Answer only one family's frames, after a random 100–600 ms, so pairing can run against an unknown AC. */
     fun hide(h: Hidden) = synchronized(lock) {
         hidden = true
@@ -67,6 +78,7 @@ class VirtualAc(
     fun receive(p: IrPattern, endNs: Long): Boolean {
         val event: BeepEvent
         synchronized(lock) {
+            if (_unplugged.value) return false
             val enc = answering ?: return false
             val candidates = lookup(enc)[p] ?: return false
             val before = _state.value

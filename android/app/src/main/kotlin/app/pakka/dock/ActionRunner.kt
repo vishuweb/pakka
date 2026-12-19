@@ -18,6 +18,7 @@ import app.pakka.core.ir.IrPort
 import app.pakka.core.ir.TxTiming
 import app.pakka.core.ir.fan.FanEncoder
 import app.pakka.core.ir.tv.TvKey
+import app.pakka.core.model.AcField
 import app.pakka.core.model.AcState
 import app.pakka.core.model.CommandIntent
 import app.pakka.core.model.DisplayRead
@@ -66,6 +67,7 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -114,11 +116,15 @@ class ActionRunner(
     private val eveningFrom: LocalTime = LocalTime.of(20, 0),
     private val rate: RateLimiter = RateLimiter(),
     private val resultHoldMs: Long = 30_000,
+    /** How long the receipt line shows after a result (D12); the result itself stays for [resultHoldMs]. */
+    private val receiptShowMs: Long = 10_000,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val idleTickMs: Long = 60_000,
     private val pairing: PairingDriver? = null,
     private val paired: PairedAcStore? = null,
     private val nowNs: () -> Long = System::nanoTime,
+    /** Monotonic ms for the yes window (D2), so a wall-clock step can neither refuse a yes nor stretch the window. */
+    private val elapsedMs: () -> Long = { nowNs() / 1_000_000L },
     private val sendAlert: (suspend (PendingAlert) -> Boolean)? = null,
     /** The room's sound over a mic window in dBFS, for the TV checks (FR-TV-2, -3); null with no mic. */
     private val soundLevel: suspend (Long) -> Double? = { null },
@@ -152,7 +158,11 @@ class ActionRunner(
 
     /** The AC state last confirmed by a beep or the display, for power-cut recovery (C12's lastConfirmed). */
     fun confirmedAc(): AcState? = lastConfirmed
-    private var acOff = false
+    /**
+     * The AC state the idle dock may show (D-31): the last AC command's target once the AC confirmed it by its beep or
+     * display. Null after a send nobody confirmed, and after pairing; a failed send leaves it as it was.
+     */
+    private var acShown: AcState? = null
 
     private val _ui = MutableStateFlow(idleState())
     val ui: StateFlow<DockUiState> = _ui.asStateFlow()
@@ -168,8 +178,21 @@ class ActionRunner(
     var currentReceipt = Receipt()
         private set
 
+    /** When the yes came, in [elapsedMs]; set only while the dock asks (D2). */
     private val yesAt = MutableStateFlow<Long?>(null)
     private var hold: Job? = null
+    private var receiptFade: Job? = null
+
+    /**
+     * Guards each check-then-write of the screen (phase, state, night, receipt). The runner's scope has several threads,
+     * the activity refreshes from the main thread, and a timer that has already woken can't be cancelled; so a timer or
+     * a refresh only acts if the screen is still the one it was meant for.
+     */
+    private val screenLock = Any()
+
+    /** Counts results and receipt lines (under [screenLock]), so a woken timer can tell whether it is out of date. */
+    private var resultGen = 0L
+    private var receiptGen = 0L
 
     init {
         scope.launch {
@@ -188,12 +211,7 @@ class ActionRunner(
         scope.launch {
             while (true) {
                 delay(idleTickMs)
-                if (_phase.value == DockPhase.IDLE) {
-                    val n = isNight()
-                    if (_night.value != n) _night.value = n
-                    val s = idleState()
-                    if (_ui.value != s) _ui.value = s
-                }
+                updateIdle()
             }
         }
     }
@@ -202,19 +220,42 @@ class ActionRunner(
         requests.trySend(r)
     }
 
+    /**
+     * The idle dock again now, after pairing, device setup or the settings closed, without waiting for the minute tick.
+     * Called from the main thread.
+     */
+    fun refreshIdle() = updateIdle()
+
+    /** Idle only: the day or night palette and the idle state for now; a request that has begun is left alone. */
+    private fun updateIdle() = synchronized(screenLock) {
+        if (_phase.value == DockPhase.IDLE) {
+            val n = isNight()
+            if (_night.value != n) _night.value = n
+            val s = idleState()
+            if (_ui.value != s) _ui.value = s
+        }
+    }
+
     private fun onTap(a: TapAction) {
         when (a) {
-            TapAction.YES -> if (_phase.value == DockPhase.READBACK || _phase.value == DockPhase.ASKING) yesAt.value = clock()
+            // D2: only once the read-back has been said (ASKING is set when it ends); a press during it is no yes.
+            TapAction.YES -> if (_phase.value == DockPhase.ASKING) yesAt.value = elapsedMs()
             TapAction.END_SPEECH -> if (_phase.value == DockPhase.LISTENING) listener.endOfSpeech()
             else -> Unit
         }
     }
 
+    /** This request started the display camera; asking for a yes keeps it ready (it stops 15 s after a prepare). */
+    private var cameraThisRequest = false
+
     private suspend fun run(r: ActionRequest) {
-        hold?.cancel()
+        // A held result's timer is not stopped here: it only ever returns its own result to idle (showResult), so a
+        // request that changes nothing on screen, such as a restore log line, can't leave the result up for good.
         currentReceipt = Receipt()
         val t = TraceLine(clock())
-        if (r == ActionRequest.Tap || r == ActionRequest.OffTime) display?.prepare()   // the camera settles while the parent speaks
+        // The camera settles while the parent speaks; with nothing set up a press opens neither the mic nor the camera (D9).
+        cameraThisRequest = (r == ActionRequest.Tap && !nothingSetUp()) || r == ActionRequest.OffTime
+        if (cameraThisRequest) display?.prepare()
         try {
             when (r) {
                 ActionRequest.Tap -> tap(t)
@@ -247,11 +288,21 @@ class ActionRunner(
     // ---- the tap -------------------------------------------------------------------------------------------------
 
     private suspend fun tap(t: TraceLine) {
+        // D9: nothing could be controlled, so no earcon and no mic; only the setup line.
+        if (nothingSetUp()) return setupNeeded(t)
         if (chup()) return chupTap(t)
         show(DockPhase.LISTENING, DockUiState.Listening(4))
         voice.say(VoiceLines.earcon())
+        // D3: the words heard so far, in Latin script, shown while listening. They arrive on the audio thread, and are
+        // only shown, never stored or traced.
+        val shown = AtomicReference<String?>(null)
         val heard = try {
-            listener.listen(listenMs)
+            listener.listen(listenMs) { deva ->
+                grammar.latinLine(deva).ifEmpty { null }?.let { w ->
+                    shown.set(w)
+                    if (_phase.value == DockPhase.LISTENING) _ui.value = DockUiState.Listening(4, w)
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -259,6 +310,10 @@ class ActionRunner(
             Log.w(TAG, "listen failed", e)
             ListenResult.Silence
         }
+        // The mic is closed: the dock stops saying "Boliye" while the request is worked out (D-31). The words heard stay
+        // until the read-back replaces them.
+        val words = (heard as? ListenResult.Heard)?.let { grammar.latinLine(it.text).ifEmpty { null } } ?: shown.get()
+        _ui.value = DockUiState.Listening(0, words)
 
         var v: Validation? = null
         if (heard is ListenResult.Heard) {
@@ -314,29 +369,44 @@ class ActionRunner(
         }
     }
 
-    /** The read-back ([question], else the plan's), the yes window, then the send. Nothing is sent without the yes. */
+    /**
+     * The read-back ([question], else the plan's), the yes window, then the send. Nothing is sent without the yes. When
+     * a device was left out for not being set up and more than the AC is left, the read-back is the plan's own, so it
+     * names what will really be sent.
+     */
     private suspend fun confirmAndRun(v: Validation, question: List<Clip>?, t: TraceLine) {
-        val plan = (v as? Validation.Ok)?.plan?.let { forHome(it) }
+        val asked = (v as? Validation.Ok)?.plan
+        val plan = asked?.let { forHome(it) }
         if (plan == null) {
             t.valid = false
+            // D9: the parent's own AC request with no AC set up says setup is needed, not that Pakka can't do it.
+            // Pakka's own offer ([question]) is not the parent's request, so it says what the dock can do, as before.
+            if (question == null && asked != null && home().ac == null && asked.steps.any(::forAc)) return setupNeeded(t)
             voice.say(ReadBack.forClarify(v as? Validation.Clarify ?: Validation.Clarify(ClarifyReason.NOT_SUPPORTED)))
             toIdle()
             return
         }
         t.valid = true
         val ctx = context()
-        val readBack = question ?: ReadBack.forPlan(plan, ctx)
+        // The offer's question (V02, V02d) names only the AC. It stays when nothing was left out, or when only AC steps
+        // are left; otherwise the read-back is the plan's own, so it names everything that will really be sent.
+        val asAsked = plan.steps.size == asked?.steps?.size || plan.steps.all(::forAc)
+        val readBack = question?.takeIf { asAsked } ?: ReadBack.forPlan(plan, ctx)
         t.readback = readBack.joinToString(" ") { clipName(it) }
 
         yesAt.value = null
         show(DockPhase.READBACK, DockUiState.ReadBack(plan))
         voice.say(readBack)
-        val window = ConfirmWindow(clock())
+        val window = ConfirmWindow(elapsedMs())
         show(DockPhase.ASKING, DockUiState.WaitingYes(plan))
-        withTimeoutOrNull((window.deadlineMs - clock()).coerceAtLeast(0) + 1) { yesAt.first { it != null } }
-        val yes = window.answer(yesAt.value, clock()) == true
+        if (cameraThisRequest) display?.prepare()   // a yes late in the 10 s window still finds the camera settled
+        withTimeoutOrNull((window.deadlineMs - elapsedMs()).coerceAtLeast(0) + 1) { yesAt.first { it != null } }
+        val yes = window.answer(yesAt.value, elapsedMs()) == true
         t.confirm = yes
         if (!yes) {
+            // The window has closed: stop asking before "nahi kiya" plays, so a late press is ignored, not half a yes.
+            // The pill goes too, so nothing on screen says a press would still count.
+            show(DockPhase.READBACK, DockUiState.ReadBack(plan))
             if (!isNight()) voice.say(VoiceLines.v04())
             toIdle()
             return
@@ -381,7 +451,10 @@ class ActionRunner(
             VoiceLines.v02d(m.slots["temp"] ?: AcState.COMFORT.tempC)
         }
 
-    /** Only steps for paired devices. TV and fan steps wait for A14 (TV power also needs the sound check, FR-SAFE-5). */
+    /**
+     * Only steps for paired devices. TV and fan steps wait for A14 (TV power also needs the sound check, FR-SAFE-5).
+     * The notes (V26, V27) are about the AC, so they go with its steps.
+     */
     private fun forHome(p: Plan): Plan? {
         val h = home()
         val steps = p.steps.filter {
@@ -392,7 +465,23 @@ class ActionRunner(
                 is Step.FanSpeed, is Step.FanPower -> h.fan != null
             }
         }
-        return if (steps.isEmpty()) null else p.copy(steps = steps)
+        val notes = p.notes.takeIf { steps.any(::forAc) }.orEmpty()
+        return if (steps.isEmpty()) null else p.copy(steps = steps, notes = notes)
+    }
+
+    private fun forAc(s: Step) = s is Step.AcSet || s is Step.AcOffAt
+
+    /** D9: no AC, TV, set-top box or fan set up, so nothing could be controlled. */
+    private fun nothingSetUp() = runCatching { home().let { it.ac == null && it.tv == null && it.stb == null && it.fan == null } }.getOrDefault(false)
+
+    /**
+     * D9: "Abhi setup baaki hai" on the screen and V22. A press asked for it, so V22 also plays at night (FR-NIGHT-1);
+     * the screen shows for the result hold, then the idle dock returns.
+     */
+    private suspend fun setupNeeded(t: TraceLine) {
+        t.path = "setup_needed"
+        showResult(DockUiState.SetupNeeded())
+        voice.say(VoiceLines.v22())
     }
 
     /** A TV or fan step's result: said only when the plan has no AC step (the AC's line ends a mixed plan). */
@@ -624,7 +713,7 @@ class ActionRunner(
         val a = r.a
         if (r.micMs > 0) {
             currentReceipt.micMs(r.micMs)
-            _receipt.value = ReceiptView.of(currentReceipt)
+            setReceipt(ReceiptView.of(currentReceipt))
         }
         t.path = "restore:" + when (a) {
             is RestoreAction.LogOnly -> a.why.name.lowercase()
@@ -648,6 +737,7 @@ class ActionRunner(
                 t.irMs = t.txEndMs.lastOrNull()?.let { end -> t.txStartMs.firstOrNull()?.let { end - it } }
                 lastSent = a.state
                 restoring = a.state
+                acShown = null   // a resend means no restart beep was heard: the AC is presumed off until it confirms
                 toIdle()
             }
             RestoreAction.RescheduleOff -> scheduledOffMs?.takeIf { it > clock() }?.let(offTimer::schedule)
@@ -656,7 +746,7 @@ class ActionRunner(
                 t.verify = a.level
                 if (a.level == OutcomeLevel.VERIFIED || a.level == OutcomeLevel.ACKNOWLEDGED) {
                     lastConfirmed = s
-                    acOff = !s.power
+                    acShown = s
                     showResult(DockUiState.Acknowledged(s.tempC))
                     if (speak) voice.say(VoiceLines.v08(s.tempC, null))
                 } else {
@@ -735,7 +825,11 @@ class ActionRunner(
         t.irMs = t.txEndMs.lastOrNull()?.let { end -> t.txStartMs.firstOrNull()?.let { end - it } }
         lastSent = step.target
         if (level == OutcomeLevel.VERIFIED || level == OutcomeLevel.ACKNOWLEDGED) lastConfirmed = step.target
-        if (level != OutcomeLevel.FAILED) acOff = !step.target.power
+        when (level) {
+            OutcomeLevel.VERIFIED, OutcomeLevel.ACKNOWLEDGED -> acShown = step.target
+            OutcomeLevel.SENT -> acShown = null
+            OutcomeLevel.FAILED -> Unit
+        }
         return level
     }
 
@@ -781,7 +875,7 @@ class ActionRunner(
                 paired?.save(PairedAc(res.id, forced = false, templates = o.templates, copies = copies))
                 lastConfirmed = null
                 lastSent = null
-                acOff = !r.acWasOn
+                acShown = null
                 "paired ${res.id} p=${"%.3f".format(Locale.ROOT, res.p)} probes=${o.probes}" +
                     (o.placement?.let { " placement=${it.beeps}/${it.sends}" } ?: "") + " copies=$copies"
             }
@@ -807,6 +901,7 @@ class ActionRunner(
         }
         lastConfirmed = null
         lastSent = null
+        acShown = null
     }
 
     /** FR-PAIR-9 again, after the dock was tilted or moved: 5/5 sends one copy, 3–4/5 two, ≤ 2/5 leaves it as it was. */
@@ -828,7 +923,7 @@ class ActionRunner(
         t.pairing = "placement " + (o.placement?.let { "${it.beeps}/${it.sends}" } ?: "stopped") + " copies=$copies"
         lastConfirmed = null
         lastSent = null
-        acOff = !r.acWasOn
+        acShown = null
         toIdle()
     }
 
@@ -845,7 +940,7 @@ class ActionRunner(
 
     // ---- state ---------------------------------------------------------------------------------------------------
 
-    private fun show(p: DockPhase, s: DockUiState) {
+    private fun show(p: DockPhase, s: DockUiState) = synchronized(screenLock) {
         _night.value = isNight()
         _ui.value = s
         _phase.value = p
@@ -855,21 +950,52 @@ class ActionRunner(
         display?.finish()?.let { currentReceipt.frames(it.read, it.saved) }
     }
 
+    /**
+     * A result: its receipt line for [receiptShowMs] (D12), the result itself for [resultHoldMs], then idle. Each timer
+     * acts only if its result or line is still the newest one, since one that has already woken can't be cancelled.
+     */
     private fun showResult(s: DockUiState) {
         countFrames()
-        _receipt.value = ReceiptView.of(currentReceipt)
-        show(DockPhase.RESULT, s)
+        val line = setReceipt(ReceiptView.of(currentReceipt))
+        receiptFade = scope.launch {
+            delay(receiptShowMs)
+            synchronized(screenLock) { if (receiptGen == line) _receipt.value = _receipt.value?.copy(shown = false) }
+        }
+        val result = synchronized(screenLock) {
+            hold?.cancel()
+            show(DockPhase.RESULT, s)
+            ++resultGen
+        }
         hold = scope.launch {
             delay(resultHoldMs)
-            if (_phase.value == DockPhase.RESULT) toIdle()
+            synchronized(screenLock) { if (resultGen == result && _phase.value == DockPhase.RESULT) toIdle() }
         }
+    }
+
+    /**
+     * The one way a new receipt reaches the screen: an older result's fade is stopped first and can no longer act, so it
+     * never hides a newer line (D12). Only [showResult] starts a new fade. Returns the line's number for its fade.
+     */
+    private fun setReceipt(r: ReceiptView): Long = synchronized(screenLock) {
+        receiptFade?.cancel()
+        receiptFade = null
+        _receipt.value = r
+        ++receiptGen
     }
 
     private fun toIdle() = show(DockPhase.IDLE, idleState())
 
+    /**
+     * Idle shows only what the AC confirmed, and the off-time still pending (from the store, so it survives a restart).
+     * With nothing set up it says so by day; at night the plain clock stays (D-31: no words at night idle).
+     */
     private fun idleState(): DockUiState {
-        val setpoint = lastConfirmed?.takeIf { it.power }?.tempC
-        return if (isNight()) DockUiState.IdleNight(setpoint, acOff) else DockUiState.IdleDay(setpoint)
+        if (nothingSetUp() && !isNight()) return DockUiState.SetupNeeded()
+        val ac = acShown
+        val setpoint = ac?.takeIf { it.power }?.tempC
+        val acOff = ac?.power == false
+        val offAt = offTimer.pendingAt()?.takeIf { it > clock() }
+        return if (isNight()) DockUiState.IdleNight(setpoint, acOff, offAt) else DockUiState.IdleDay(setpoint, offAt, acOff)
     }
 
     private fun local(): LocalTime = Instant.ofEpochMilli(clock()).atZone(zone).toLocalTime()
@@ -882,7 +1008,9 @@ class ActionRunner(
         nowMs = clock(),
         local = local(),
         night = isNight(),
-        acSupports = home().ac?.supports ?: emptySet(),
+        // With no AC set up, a request is understood as for any AC: forHome() then leaves its steps out, and
+        // confirmAndRun() says setup is needed (D9) instead of that the AC can't do it.
+        acSupports = home().ac?.supports ?: AcField.entries.toSet(),
     )
 
     /** The one-line STATE for the model (FR-NLU-2). */

@@ -81,6 +81,9 @@ data class PlanStats(val backend: String, val audioMs: Long?, val llmMs: Long, v
 interface OffTimer {
     fun schedule(atEpochMs: Long)
     fun cancel()
+
+    /** The pending off-time, also after a restart (the dock shows it, D-31); null when none is set. */
+    fun pendingAt(): Long?
 }
 
 /**

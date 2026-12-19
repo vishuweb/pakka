@@ -188,7 +188,8 @@ class DockActivity : ComponentActivity() {
                 var galleryOpen by remember { mutableStateOf(gallery) }
                 var traces by remember { mutableStateOf(emptyList<String>()) }
                 var info by remember { mutableStateOf(debugInfo()) }
-                val refresh = { traces = container.traceFile.recent(); info = debugInfo() }
+                // D9: the idle dock shows pairing or device changes as soon as a screen closes.
+                val refresh = { traces = container.traceFile.recent(); info = debugInfo(); container.runner.refreshIdle() }
                 when {
                     galleryOpen -> Box {
                         StatesGallery()
@@ -287,6 +288,7 @@ class DockActivity : ComponentActivity() {
                         fans = FanEncoders.all.map { it.id },
                         onTv = { container.devices.setTv(it); devices = deviceSetup(); refresh() },
                         onFan = { container.devices.setFan(it); devices = deviceSetup(); refresh() },
+                        onUnplug = { container.virtualAc.unplug(it); refresh() },
                         onRefresh = refresh,
                         onClose = { overlay = false },
                     )
@@ -337,6 +339,7 @@ class DockActivity : ComponentActivity() {
                         }
                         val receipt by vm.receipt.collectAsState()
                         val demoAc = if (demo) container.virtualAc.state.collectAsState().value else null
+                        val demoUnplugged = demo && container.virtualAc.unplugged.collectAsState().value
                         val typed by container.runner.typed.collectAsState()
                         val notice = listOfNotNull(
                             "Typed command".takeIf { typed },
@@ -345,6 +348,7 @@ class DockActivity : ComponentActivity() {
                         DockScreen(
                             ui, night = night, receipt = receipt, onTalkAreaTap = { router.onTalkArea() },
                             onTalkAreaLongPress = { refresh(); overlay = true }, demoAc = demoAc, notice = notice,
+                            demoUnplugged = demoUnplugged,
                         )
                     }
                 }
@@ -393,6 +397,7 @@ class DockActivity : ComponentActivity() {
         eval = container.evalTools?.status(),
         model = container.llm.status.value,
         modelNote = container.modelNote,
+        acUnplugged = demo() && container.virtualAc.unplugged.value,
     )
 
     private fun alertsView(): AlertsView {

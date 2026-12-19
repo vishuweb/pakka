@@ -66,7 +66,7 @@ fun render(s: DockUiState, night: Boolean, zone: ZoneId): DockView = when (s) {
     )
     is DockUiState.Failed -> result(s.device, StateGlyph.CROSS, Centre.Cross, if (night) "V13" else "V12")
     DockUiState.Chup -> DockView(emptyList(), null, Centre.Empty, false, "V18")
-    is DockUiState.SetupNeeded -> DockView(listOf(RailItem(DeviceGlyph.PHONE_WRENCH)), null, Centre.Qr(s.qr), false, "V22")
+    is DockUiState.SetupNeeded -> DockView(listOf(RailItem(DeviceGlyph.PHONE_WRENCH)), null, s.qr?.let { Centre.Qr(it) } ?: Centre.Empty, false, "V22")
 }
 
 private fun result(d: DeviceGlyph, g: StateGlyph, c: Centre, voice: String) = DockView(listOf(RailItem(d)), g, c, true, voice)

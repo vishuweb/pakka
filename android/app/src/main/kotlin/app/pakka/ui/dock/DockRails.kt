@@ -1,80 +1,19 @@
 package app.pakka.ui.dock
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import app.pakka.ui.theme.DockDimens
-import app.pakka.ui.theme.mm
+import app.pakka.ui.theme.PakkaMotion
 import kotlin.math.cos
 import kotlin.math.sin
-
-/** Left rail: device glyphs with their modifiers, then the state glyph (UI-UX §4.1). */
-@Composable
-fun LeftRail(items: List<RailItem>, state: StateGlyph?, glyph: Color, fault: Color, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(mm(DockDimens.GUTTER_MM))) {
-        if (items.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(mm(3f)), verticalAlignment = Alignment.Top) {
-                for (item in items) RailDevice(item, glyph, compact = items.size > 1)
-            }
-        }
-        if (state != null) StateIcon(state, if (state == StateGlyph.CROSS) fault else glyph)
-    }
-}
-
-@Composable
-private fun RailDevice(item: RailItem, color: Color, compact: Boolean) {
-    val size = mm(if (compact) 11f else DockDimens.DEVICE_GLYPH_MM)
-    Column(
-        Modifier.semantics { contentDescription = describe(item) },
-        verticalArrangement = Arrangement.spacedBy(mm(1.5f)),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Canvas(Modifier.size(size)) {
-            drawDevice(item.device, color)
-            if (item.off) drawOffBar(color)
-        }
-        val mods = item.moon || item.clockHour != null || item.pips != null
-        if (mods) {
-            Row(horizontalArrangement = Arrangement.spacedBy(mm(1.5f))) {
-                val m = mm(if (compact) 7f else DockDimens.MODIFIER_MM)
-                if (item.moon) Canvas(Modifier.size(m)) { drawMoon(color) }
-                item.clockHour?.let { h -> Canvas(Modifier.size(m)) { drawClock(h, color) } }
-                item.pips?.let { p -> Canvas(Modifier.size(m * 1.6f, m * 0.5f)) { drawPips(p, color) } }
-            }
-        }
-    }
-}
-
-@Composable
-fun StateIcon(g: StateGlyph, color: Color) {
-    Canvas(Modifier.size(mm(DockDimens.STATE_GLYPH_MM)).semantics { contentDescription = g.name.lowercase() }) {
-        drawState(g, color)
-    }
-}
-
-private fun describe(i: RailItem): String = buildString {
-    append(i.device.name.lowercase())
-    if (i.off) append(", off")
-    i.pips?.let { append(", fan $it") }
-    if (i.moon) append(", sleep")
-    i.clockHour?.let { append(", off at $it") }
-}
 
 private fun DrawScope.stroke() = Stroke(width = size.minDimension * 0.08f, cap = StrokeCap.Round)
 
@@ -125,7 +64,7 @@ internal fun DrawScope.drawDevice(d: DeviceGlyph, c: Color) {
     }
 }
 
-private fun DrawScope.drawOffBar(c: Color) {
+internal fun DrawScope.drawOffBar(c: Color) {
     drawLine(c, Offset(0f, size.height * 0.95f), Offset(size.width, size.height * 0.05f), strokeWidth = size.height * 0.1f, cap = StrokeCap.Round)
 }
 
@@ -150,16 +89,13 @@ internal fun DrawScope.drawClock(hour: Int, c: Color) {
     drawLine(c, ctr, Offset(ctr.x, ctr.y - r * 0.8f), strokeWidth = r * 0.1f, cap = StrokeCap.Round)
 }
 
-private fun DrawScope.drawPips(level: Int, c: Color) {
-    val r = size.height * 0.4f
-    val step = size.width / 5
-    for (i in 0 until 5) {
-        val ctr = Offset(step * i + step / 2, size.height / 2)
-        if (i < level) drawCircle(c, r, ctr) else drawCircle(c, r * 0.85f, ctr, style = Stroke(width = r * 0.3f))
-    }
-}
-
-internal fun DrawScope.drawState(g: StateGlyph, c: Color) {
+/**
+ * A state glyph. [progress] (0 to 1, even in time) draws the evidence marks in (motion plan P1-06): the tick's frame
+ * fades in over its first [frameShare], then the tick's stroke draws; the sound wave draws left to right; the cross
+ * draws one stroke, then the other, starting before the first ends. Each stroke eases out. At 1 every glyph is whole,
+ * which is how every other glyph is always drawn.
+ */
+internal fun DrawScope.drawState(g: StateGlyph, c: Color, progress: Float = 1f, frameShare: Float = tickFrameShare(night = false)) {
     val w = size.width
     val h = size.height
     when (g) {
@@ -187,16 +123,19 @@ internal fun DrawScope.drawState(g: StateGlyph, c: Color) {
                 val y = h / 2 - (sin(i * Math.PI * 4 / n) * h * 0.3 * sin(i * Math.PI / n)).toFloat()
                 if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
             }
-            drawPath(p, c, style = stroke())
+            val t = drawn(progress)
+            if (t > 0f) drawPath(trimmed(p, t), c, style = stroke())
         }
         StateGlyph.DISPLAY_TICK -> {
-            drawRoundRect(c, Offset(0f, h * 0.15f), Size(w, h * 0.7f), CornerRadius(h * 0.06f), style = stroke())
+            val frame = if (frameShare <= 0f) 1f else (progress / frameShare).coerceIn(0f, 1f)
+            drawRoundRect(c, Offset(0f, h * 0.15f), Size(w, h * 0.7f), CornerRadius(h * 0.06f), style = stroke(), alpha = frame)
             val p = Path().apply {
                 moveTo(w * 0.25f, h * 0.5f)
                 lineTo(w * 0.43f, h * 0.68f)
                 lineTo(w * 0.76f, h * 0.32f)
             }
-            drawPath(p, c, style = Stroke(width = h * 0.1f, cap = StrokeCap.Round))
+            val t = if (frameShare >= 1f) 1f else drawn((progress - frameShare) / (1f - frameShare))
+            if (t > 0f) drawPath(trimmed(p, t), c, style = Stroke(width = h * 0.1f, cap = StrokeCap.Round))
         }
         StateGlyph.OUTLINED_ARROW -> {
             val p = Path().apply {
@@ -212,8 +151,30 @@ internal fun DrawScope.drawState(g: StateGlyph, c: Color) {
             drawPath(p, c, style = stroke())
         }
         StateGlyph.CROSS -> {
-            drawLine(c, Offset(w * 0.15f, h * 0.15f), Offset(w * 0.85f, h * 0.85f), strokeWidth = w * 0.12f, cap = StrokeCap.Round)
-            drawLine(c, Offset(w * 0.85f, h * 0.15f), Offset(w * 0.15f, h * 0.85f), strokeWidth = w * 0.12f, cap = StrokeCap.Round)
+            // Stroke 1 over the first 57% of the time, stroke 2 from 43%: 200 ms each, 150 ms apart, by day.
+            val a = drawn(progress / CROSS_STROKE)
+            val b = drawn((progress - (1f - CROSS_STROKE)) / CROSS_STROKE)
+            val s1 = Offset(w * 0.15f, h * 0.15f)
+            val s2 = Offset(w * 0.85f, h * 0.15f)
+            if (a > 0f) drawLine(c, s1, lerp(s1, Offset(w * 0.85f, h * 0.85f), a), strokeWidth = w * 0.12f, cap = StrokeCap.Round)
+            if (b > 0f) drawLine(c, s2, lerp(s2, Offset(w * 0.15f, h * 0.85f), b), strokeWidth = w * 0.12f, cap = StrokeCap.Round)
         }
     }
+}
+
+/** Each cross stroke takes this share of the cross's time. */
+private const val CROSS_STROKE = 0.57f
+
+/** How much of a stroke is drawn at [t] (0 to 1, even in time): eased out, emphasised (P1-06's draw token). */
+private fun drawn(t: Float): Float {
+    val x = t.coerceIn(0f, 1f)
+    return if (x >= 1f) 1f else PakkaMotion.EmphDecel.transform(x)
+}
+
+/** The first [fraction] of [p]'s length; [p] itself when whole. */
+private fun trimmed(p: Path, fraction: Float): Path {
+    if (fraction >= 1f) return p
+    val pm = PathMeasure()
+    pm.setPath(p, false)
+    return Path().also { pm.getSegment(0f, pm.length * fraction, it, true) }
 }

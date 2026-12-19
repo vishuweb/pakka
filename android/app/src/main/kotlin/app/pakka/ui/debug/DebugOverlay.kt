@@ -55,6 +55,7 @@ data class DebugInfo(
     val model: String = "not loaded",
     val modelNote: String? = null,
     val devices: String = "TV none · fan none",
+    val acUnplugged: Boolean = false,   // the virtual AC unplugged (demo mode only; never saved)
 )
 
 /**
@@ -88,6 +89,7 @@ fun DebugOverlay(
     fans: List<String> = emptyList(),
     onTv: (String?) -> Unit = {},
     onFan: (String?) -> Unit = {},
+    onUnplug: (Boolean) -> Unit = {},
     onClose: () -> Unit,
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
@@ -114,6 +116,14 @@ fun DebugOverlay(
                             Button(if (info.demoSwitchedOn) "Switch off" else "Switch on") { onDemo(!info.demoSwitchedOn) }
                             if (info.demoSwitchedOn != info.demoActive) Text("(after a restart)", 12)
                         }
+                    }
+                    if (info.demoActive) {
+                        // The demo's failure path: unplugged, the virtual AC stops answering, so the dock reports a failure.
+                        Line {
+                            Text(if (info.acUnplugged) "Virtual AC: unplugged (commands fail)" else "Virtual AC: plugged in", 14)
+                            Button(if (info.acUnplugged) "Plug in" else "Unplug") { onUnplug(!info.acUnplugged) }
+                        }
+                        Text(UNPLUG_NOTE, 12, color = c.inkSoft)
                     }
                     Line {
                         Button("States gallery", onGallery)
@@ -220,6 +230,10 @@ private fun Line(content: @Composable FlowRowScope.() -> Unit) = FlowRow(
     itemVerticalAlignment = Alignment.CenterVertically,
     content = content,
 )
+
+private const val UNPLUG_NOTE =
+    "Unplugged, the virtual AC ignores every command, so the dock reports a failure. If alerts are on, the linked " +
+        "Telegram chat gets a real alert; from 10 pm to 6 am it waits until 6 am."
 
 private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
 

@@ -201,7 +201,7 @@ class AppContainer(val context: Context) {
     }
 
     private val listener = object : Listener {
-        override suspend fun listen(windowMs: Long): ListenResult = vosk.await().listen(windowMs)
+        override suspend fun listen(windowMs: Long, onWords: (String) -> Unit): ListenResult = vosk.await().listen(windowMs, onWords)
 
         @OptIn(ExperimentalCoroutinesApi::class)
         override fun endOfSpeech() {
@@ -493,6 +493,14 @@ class AppContainer(val context: Context) {
     /** At app start: loads the saved queue and starts the drain off the main thread (alerts saved before a restart go out). */
     fun startAlerts() {
         appScope.launch(Dispatchers.IO) { alertSender }
+    }
+
+    /**
+     * Re-arms a stored off-time when the process starts. Without the exact-alarm grant the alarm lives only as long as
+     * the process, and a force stop clears it in either mode, while the stored time (which the dock shows) survives.
+     */
+    fun rearmOffTime() {
+        appScope.launch(Dispatchers.IO) { offTime.rearm() }
     }
 
     val runner: ActionRunner by lazy {

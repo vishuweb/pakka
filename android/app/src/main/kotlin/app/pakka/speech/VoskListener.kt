@@ -16,7 +16,11 @@ sealed interface ListenResult {
 
 /** The action runner (A8) tests fake it. */
 interface Listener {
-    suspend fun listen(windowMs: Long): ListenResult
+    /**
+     * One listen window. [onWords] gets the words heard so far, in Devanagari, only when they change (D3); it is called
+     * on the audio thread.
+     */
+    suspend fun listen(windowMs: Long, onWords: (String) -> Unit = {}): ListenResult
 
     /** A tap during listening (FR-IN-4): end of speech now. */
     fun endOfSpeech() {}
@@ -53,7 +57,7 @@ class VoskListener(
         endNow = true
     }
 
-    override suspend fun listen(windowMs: Long): ListenResult {
+    override suspend fun listen(windowMs: Long, onWords: (String) -> Unit): ListenResult {
         endNow = false
         decoder.reset()
         vad.reset()
@@ -61,11 +65,23 @@ class VoskListener(
         val parts = ArrayList<String>()
         val pcm = ByteArrayOutputStream()
         var everSpoke = false
+        var count = 0
+        var shown = ""
         val start = now()
         hub.window(windowMs + ListenClock.EXTEND_MS, MicPurpose.LISTEN) { frames ->
             frames.transformWhile { f ->
                 for (s in f.samples) { pcm.write(s.toInt() and 0xFF); pcm.write((s.toInt() shr 8) and 0xFF) }
-                if (decoder.accept(f)) parts += Recogniser.textOf(decoder.result())
+                val endpoint = decoder.accept(f)
+                if (endpoint) parts += Recogniser.textOf(decoder.result())
+                // The words so far, at an endpoint or every 200 ms, passed on only when they change (D3).
+                count++
+                if (endpoint || count % PARTIAL_FRAMES == 0) {
+                    val live = (parts + Recogniser.partialOf(decoder.partial())).filter { it.isNotBlank() }.joinToString(" ")
+                    if (live.isNotEmpty() && live != shown) {
+                        shown = live
+                        onWords(live)
+                    }
+                }
                 val state = vad.feed(f)
                 if (state == VadState.SPEECH) everSpoke = true
                 emit(Unit)
@@ -75,5 +91,10 @@ class VoskListener(
         parts += Recogniser.textOf(decoder.finalResult())
         val text = parts.filter { it.isNotBlank() }.joinToString(" ").trim()
         return if (text.isEmpty()) ListenResult.Silence else ListenResult.Heard(text, pcm.toByteArray())
+    }
+
+    private companion object {
+        /** 10 frames of 20 ms: the live words update at most every 200 ms. */
+        const val PARTIAL_FRAMES = 10
     }
 }

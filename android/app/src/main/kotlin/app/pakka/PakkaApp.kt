@@ -10,5 +10,6 @@ class PakkaApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.startAlerts()
+        container.rearmOffTime()
     }
 }

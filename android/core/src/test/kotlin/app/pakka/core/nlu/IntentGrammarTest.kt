@@ -166,4 +166,36 @@ class IntentGrammarTest {
 
     @Test fun `vocabulary is Devanagari only`() =
         grammar.vocabulary().forEach { w -> assertTrue(w.all { it in 'ऀ'..'ॿ' }, "\"$w\" is not Devanagari") }
+
+    // ---- D3: the live words on the dock, in Latin script ----
+
+    @Test fun `every recogniser word has a Latin spelling`() =
+        grammar.vocabulary().forEach { w ->
+            val latin = grammar.latinLine(w)
+            assertTrue(latin.isNotEmpty() && latin.all { it.code < 128 }, "\"$w\" reads as \"$latin\"")
+        }
+
+    @Test fun `live words read in Latin script`() {
+        assertEquals("AC 24 kar do", grammar.latinLine("एसी चौबीस कर दो"))
+        assertEquals("TV band", grammar.latinLine("टीवी बंद"))
+        assertEquals("Doosra channel", grammar.latinLine("दूसरा चैनल"))
+        assertEquals("", grammar.latinLine(""))
+        assertEquals("AC band", grammar.latinLine("एसी कल बंद"))   // a word outside the table is dropped
+    }
+
+    /** "दो" is both the number 2 and the "do" of "kar do": the phrase word wins, so "kar do" never reads "kar 2". */
+    @Test fun `phrase words win over number words`() {
+        assertEquals("AC 24 kar do", grammar.latinLine("एसी चौबीस कर दो"))
+        assertEquals("Pankha do pe", grammar.latinLine("पंखा दो पे"))
+        assertEquals("Pankha 3 pe", grammar.latinLine("पंखा तीन पे"))
+    }
+
+    @Test fun `no Devanagari is ever shown`() {
+        for (s in listOf("कल", "एसी कल", "नमस्ते दुनिया", "सो रहा हूँ अभी")) {
+            val latin = grammar.latinLine(s)
+            assertTrue(latin.none { it in 'ऀ'..'ॿ' }, "\"$s\" reads as \"$latin\"")
+        }
+        assertEquals("", grammar.latinLine("कल"))
+        assertEquals("So raha hoon", grammar.latinLine("सो रहा हूँ अभी"))
+    }
 }

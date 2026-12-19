@@ -7,13 +7,20 @@ import app.pakka.core.model.Plan
  * model-loading rows come later. Night is a policy, not a state: [render] takes it separately.
  */
 sealed interface DockUiState {
-    data class IdleDay(val setpoint: Int?) : DockUiState
+    /**
+     * [setpoint]: the AC's last setting that it confirmed, or null. [acOff]: the AC confirmed an off. [offAtMs]: a
+     * pending off-time. All three show on the bedside clock (D-31).
+     */
+    data class IdleDay(val setpoint: Int?, val offAtMs: Long? = null, val acOff: Boolean = false) : DockUiState
 
-    /** [acOff]: after the off-time, an AC-off glyph and no number. */
-    data class IdleNight(val setpoint: Int?, val acOff: Boolean) : DockUiState
+    /** As [IdleDay], in the night palette. */
+    data class IdleNight(val setpoint: Int?, val acOff: Boolean, val offAtMs: Long? = null) : DockUiState
 
-    /** [segments] left of the 4-segment listen bar. */
-    data class Listening(val segments: Int) : DockUiState
+    /**
+     * [segments] left of the 4-segment listen window; 0 once the mic has closed and the request is worked out.
+     * [words]: what the recogniser has heard so far, in Latin script (D3); null until it hears a word it knows.
+     */
+    data class Listening(val segments: Int, val words: String? = null) : DockUiState
 
     data class ReadBack(val plan: Plan) : DockUiState
 
@@ -34,5 +41,6 @@ sealed interface DockUiState {
     /** Face down (FR-PRIV-4): overrides every other state; nothing is drawn. */
     data object Chup : DockUiState
 
-    data class SetupNeeded(val qr: String) : DockUiState
+    /** D9: nothing set up can do this. [qr] is for a future setup link; null shows the phone-with-wrench glyph. */
+    data class SetupNeeded(val qr: String? = null) : DockUiState
 }

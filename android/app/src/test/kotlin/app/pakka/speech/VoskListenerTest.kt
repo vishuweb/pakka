@@ -52,9 +52,19 @@ class VoskListenerTest {
         override fun reset() { heard = false }
     }
 
-    private fun TestScope.listener(loud: (Long) -> Boolean, receipt: Receipt = Receipt()) = VoskListener(
+    /** Its words so far grow with the loud frames heard: "एसी" at first, "एसी चौबीस" after 25 loud frames (D3). */
+    private class GrowingDecoder : Decoder {
+        var loudFrames = 0
+        override fun accept(frame: AudioFrame): Boolean { if (frame.samples.any { it != 0.toShort() }) loudFrames++; return false }
+        override fun result(): String = "{\"text\" : \"\"}"
+        override fun finalResult(): String = "{\"text\" : \"${if (loudFrames > 0) "एसी चौबीस" else ""}\"}"
+        override fun partial(): String = "{\"partial\" : \"${when { loudFrames == 0 -> ""; loudFrames < 25 -> "एसी [unk]"; else -> "एसी चौबीस" }}\"}"
+        override fun reset() { loudFrames = 0 }
+    }
+
+    private fun TestScope.listener(loud: (Long) -> Boolean, receipt: Receipt = Receipt(), decoder: Decoder = FakeDecoder("सो रहा हूँ")) = VoskListener(
         AudioHub(backgroundScope, StandardTestDispatcher(testScheduler), { Mic(this, loud) }, { receipt }, { testScheduler.currentTime }),
-        FakeDecoder("सो रहा हूँ"),
+        decoder,
         Vad(FakeDetector()),
         now = { testScheduler.currentTime },
     )
@@ -105,6 +115,16 @@ class VoskListenerTest {
         val r = job.await()
         assertIs<ListenResult.Heard>(r)
         assertTrue(testScheduler.currentTime - start in 1_000..1_100)
+    }
+
+    @Test
+    fun wordsArriveWhileListeningOnlyWhenTheyChange() = runTest {
+        val words = mutableListOf<Pair<Long, String>>()
+        val r = listener({ it in 500..1_500 }, decoder = GrowingDecoder()).listen(4_000) { words += testScheduler.currentTime to it }
+        assertEquals(listOf("एसी", "एसी चौबीस"), words.map { it.second })
+        assertTrue(words.zipWithNext().all { (a, b) -> b.first - a.first >= 200 }, "at most one update each 200 ms: $words")
+        assertIs<ListenResult.Heard>(r)
+        assertEquals("एसी चौबीस", r.text, "the result is the final text, as before")
     }
 
     @Test

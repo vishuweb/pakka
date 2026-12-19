@@ -3,12 +3,10 @@ package app.pakka.ui.dock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -77,57 +75,3 @@ private fun DrawScope.drawSegment(s: Segment, color: Color) {
     }
     drawPath(path, color)
 }
-
-/** The 4-segment listen bar: one segment empties each second (UI-UX §3.5 `listen`). */
-@Composable
-fun ListenBar(segments: Int, color: Color, modifier: Modifier = Modifier, scale: Float = 1f) {
-    val segH = mm(10f * scale)
-    val segW = mm(16f * scale)
-    val gap = mm(3f * scale)
-    Row(modifier.semantics { contentDescription = "listening, $segments of 4" }) {
-        repeat(4) { i ->
-            if (i > 0) Spacer(Modifier.width(gap))
-            Canvas(Modifier.size(segW, segH)) {
-                if (i < segments) {
-                    drawRect(color)
-                } else {
-                    drawRect(color, style = androidx.compose.ui.graphics.drawscope.Stroke(width = size.height * 0.08f))
-                }
-            }
-        }
-    }
-}
-
-/** Fan level as pips (a level, not a digit). */
-@Composable
-fun BigPips(level: Int, color: Color, modifier: Modifier = Modifier, scale: Float = 1f) {
-    val d = mm(12f * scale)
-    val gap = mm(4f * scale)
-    Row(modifier.semantics { contentDescription = "fan $level of 5" }) {
-        repeat(5) { i ->
-            if (i > 0) Spacer(Modifier.width(gap))
-            Canvas(Modifier.size(d)) {
-                val r = size.minDimension / 2
-                if (i < level) {
-                    drawCircle(color, r)
-                } else {
-                    drawCircle(color, r * 0.92f, style = androidx.compose.ui.graphics.drawscope.Stroke(width = r * 0.16f))
-                }
-            }
-        }
-    }
-}
-
-/** The failure cross that replaces the number (40 mm). */
-@Composable
-fun BigCross(color: Color, modifier: Modifier = Modifier, sizeMm: Float = app.pakka.ui.theme.DockDimens.CROSS_MM) {
-    val s = mm(sizeMm)
-    Canvas(modifier.size(s).semantics { contentDescription = "failed" }) {
-        val t = size.width * 0.14f
-        drawLine(color, Offset(t, t), Offset(size.width - t, size.height - t), strokeWidth = t)
-        drawLine(color, Offset(size.width - t, t), Offset(t, size.height - t), strokeWidth = t)
-    }
-}
-
-@Composable
-internal fun VSpace(mmValue: Float) = Spacer(Modifier.height(mm(mmValue)))

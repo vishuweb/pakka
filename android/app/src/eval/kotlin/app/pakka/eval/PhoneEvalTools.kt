@@ -143,7 +143,8 @@ class PhoneEvalTools(private val c: AppContainer) : EvalTools {
         r.submit(ActionRequest.Typed(text))
         return withTimeoutOrNull(30_000) {
             r.phase.first { it != DockPhase.IDLE }
-            if (r.phase.first { it == DockPhase.READBACK || it == DockPhase.IDLE } == DockPhase.IDLE) return@withTimeoutOrNull null
+            // A press counts as yes only once the read-back has been said (D2).
+            if (r.phase.first { it == DockPhase.ASKING || it == DockPhase.IDLE } == DockPhase.IDLE) return@withTimeoutOrNull null
             r.taps.emit(TapAction.YES)
             r.phase.first { it == DockPhase.RESULT || it == DockPhase.IDLE }
             SystemClock.elapsedRealtime() - t0

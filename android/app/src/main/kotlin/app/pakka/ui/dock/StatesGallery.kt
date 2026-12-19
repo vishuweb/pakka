@@ -27,10 +27,14 @@ import app.pakka.ui.theme.Mukta
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** Every built state, day and night, for checking on the phone (debug builds only). */
+/** Every state the app produces, day and night, for checking on the phone (debug builds only). */
 object GalleryStates {
     private val zone: ZoneId = ZoneId.of("Asia/Kolkata")
-    private val fourAm = LocalDate.of(2026, 12, 19).atTime(4, 0).atZone(zone).toInstant().toEpochMilli()
+    private fun at(day: Int, h: Int, m: Int) = LocalDate.of(2026, 12, day).atTime(h, m).atZone(zone).toInstant().toEpochMilli()
+    private val fourAm = at(20, 4, 0)
+
+    /** The fixed time the gallery and previews show: Saturday 19 Dec, 4:42 pm by day and 10:42 pm at night. */
+    fun nowMs(night: Boolean) = if (night) at(19, 22, 42) else at(19, 16, 42)
     val bedtime = Plan(
         listOf(
             Step.TvPower(false),
@@ -44,30 +48,45 @@ object GalleryStates {
 
     /** (name, state, night) */
     val all: List<Triple<String, DockUiState, Boolean>> = listOf(
-        Triple("Idle, day", DockUiState.IdleDay(26), false),
-        Triple("Idle, night", DockUiState.IdleNight(26, acOff = false), true),
-        Triple("Idle, night, after off-time", DockUiState.IdleNight(26, acOff = true), true),
-        Triple("Listening", DockUiState.Listening(3), false),
+        Triple("Idle, day", DockUiState.IdleDay(26, offAtMs = fourAm), false),
+        Triple("Idle, day, nothing confirmed yet", DockUiState.IdleDay(null), false),
+        Triple("Idle, night", DockUiState.IdleNight(26, acOff = false, offAtMs = fourAm), true),
+        Triple("Idle, night, AC confirmed off", DockUiState.IdleNight(null, acOff = true), true),
+        Triple("Listening", DockUiState.Listening(4), false),
+        Triple("Thinking (mic closed)", DockUiState.Listening(0), false),
         Triple("Read-back", DockUiState.ReadBack(bedtime), false),
         Triple("Waiting for yes", DockUiState.WaitingYes(bedtime), false),
+        Triple("Waiting for yes, TV quieter", DockUiState.WaitingYes(Plan(listOf(Step.TvVolume(up = false)), PlanSource.GRAMMAR)), false),
+        Triple("Waiting for yes, off-time only", DockUiState.WaitingYes(Plan(listOf(Step.AcOffAt(at(20, 0, 37))), PlanSource.GRAMMAR)), false),
         Triple("Sending", DockUiState.Sending(DeviceGlyph.AC, 26), false),
         Triple("Acknowledged", DockUiState.Acknowledged(26), false),
         Triple("TV heard by its sound", DockUiState.Acknowledged(null, DeviceGlyph.TV), false),
         Triple("Verified, night", DockUiState.Verified(26), true),
         Triple("Sent, not confirmed (fan)", DockUiState.SentUnconfirmed(DeviceGlyph.FAN, 2), false),
+        Triple("Sending AC off", DockUiState.Sending(DeviceGlyph.AC_OFF, null), false),
+        Triple("Chup (face down)", DockUiState.Chup, false),
         Triple("Failed after retry", DockUiState.Failed(DeviceGlyph.AC), false),
         Triple("Failed, night", DockUiState.Failed(DeviceGlyph.AC), true),
-        Triple("Setup needed", DockUiState.SetupNeeded("https://pakka.invalid/setup"), false),
+        Triple("Setup needed", DockUiState.SetupNeeded(), false),
+        // D-32: night results in orange-red, next to the dim-red read-back and "Haan" pill.
+        Triple("Acknowledged, night", DockUiState.Acknowledged(26), true),
+        Triple("Sent, not confirmed (fan), night", DockUiState.SentUnconfirmed(DeviceGlyph.FAN, 2), true),
+        Triple("Waiting for yes, night", DockUiState.WaitingYes(bedtime), true),
+        // D9: by night the idle dock stays the clock; the setup screen shows after a press.
+        Triple("Setup needed, night (after a press)", DockUiState.SetupNeeded(), true),
+        // D3: the parent's own words, in place of "Boliye", until the read-back.
+        Triple("Listening, words heard", DockUiState.Listening(4, "AC 24 kar do"), false),
+        Triple("Thinking, words heard", DockUiState.Listening(0, "AC 24 kar do"), false),
     )
 }
 
-/** Tap to step through the states; the name is shown small at the bottom. */
+/** Tap to step through the states; the name is shown small at the bottom (chup draws nothing but the name). */
 @Composable
 fun StatesGallery() {
     var i by remember { mutableIntStateOf(0) }
     val (name, state, night) = GalleryStates.all[i]
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        DockScreen(state, night, GalleryStates.receipt, onTalkAreaTap = { i = (i + 1) % GalleryStates.all.size })
+        DockScreen(state, night, GalleryStates.receipt, onTalkAreaTap = { i = (i + 1) % GalleryStates.all.size }, nowMs = GalleryStates.nowMs(night))
         BasicText(
             "${i + 1}/${GalleryStates.all.size} $name",
             Modifier.align(Alignment.BottomCenter).padding(4.dp),
@@ -79,17 +98,21 @@ fun StatesGallery() {
 private const val W = 800
 private const val H = 380
 
-@Preview(widthDp = W, heightDp = H) @Composable private fun PIdleDay() = DockScreen(DockUiState.IdleDay(26), false, null, {})
-@Preview(widthDp = W, heightDp = H) @Composable private fun PIdleNight() = DockScreen(DockUiState.IdleNight(26, false), true, null, {})
-@Preview(widthDp = W, heightDp = H) @Composable private fun PListening() = DockScreen(DockUiState.Listening(3), false, null, {})
-@Preview(widthDp = W, heightDp = H) @Composable private fun PReadBack() = DockScreen(DockUiState.ReadBack(GalleryStates.bedtime), false, null, {})
-@Preview(widthDp = W, heightDp = H) @Composable private fun PReadBackNight() = DockScreen(DockUiState.ReadBack(GalleryStates.bedtime), true, null, {})
-@Preview(widthDp = W, heightDp = H) @Composable private fun PWaitingYes() = DockScreen(DockUiState.WaitingYes(GalleryStates.bedtime), false, null, {})
-@Preview(widthDp = W, heightDp = H) @Composable private fun PSending() = DockScreen(DockUiState.Sending(DeviceGlyph.AC, 26), false, null, {})
-@Preview(widthDp = W, heightDp = H) @Composable private fun PAcknowledged() = DockScreen(DockUiState.Acknowledged(26), false, GalleryStates.receipt, {})
-@Preview(widthDp = W, heightDp = H) @Composable private fun PVerified() = DockScreen(DockUiState.Verified(26), false, GalleryStates.receipt, {})
-@Preview(widthDp = W, heightDp = H) @Composable private fun PVerifiedNight() = DockScreen(DockUiState.Verified(26), true, GalleryStates.receipt, {})
-@Preview(widthDp = W, heightDp = H) @Composable private fun PSent() = DockScreen(DockUiState.SentUnconfirmed(DeviceGlyph.FAN, 2), false, GalleryStates.receipt, {})
-@Preview(widthDp = W, heightDp = H) @Composable private fun PFailed() = DockScreen(DockUiState.Failed(DeviceGlyph.AC), false, GalleryStates.receipt, {})
-@Preview(widthDp = W, heightDp = H) @Composable private fun PFailedNight() = DockScreen(DockUiState.Failed(DeviceGlyph.AC), true, GalleryStates.receipt, {})
-@Preview(widthDp = W, heightDp = H) @Composable private fun PSetup() = DockScreen(DockUiState.SetupNeeded("https://pakka.invalid/setup"), false, null, {})
+@Preview(widthDp = 380, heightDp = 800) @Composable private fun PPortraitIdle() = DockScreen(DockUiState.IdleDay(26, GalleryStates.bedtime.steps.filterIsInstance<Step.AcOffAt>().first().atEpochMs), false, null, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = 380, heightDp = 800) @Composable private fun PPortraitYes() = DockScreen(DockUiState.WaitingYes(GalleryStates.bedtime), false, null, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = 380, heightDp = 800) @Composable private fun PPortraitVerified() = DockScreen(DockUiState.Verified(26), false, GalleryStates.receipt, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PIdleDay() = DockScreen(DockUiState.IdleDay(26), false, null, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PIdleNight() = DockScreen(DockUiState.IdleNight(26, false), true, null, {}, nowMs = GalleryStates.nowMs(true))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PListening() = DockScreen(DockUiState.Listening(4), false, null, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PReadBack() = DockScreen(DockUiState.ReadBack(GalleryStates.bedtime), false, null, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PReadBackNight() = DockScreen(DockUiState.ReadBack(GalleryStates.bedtime), true, null, {}, nowMs = GalleryStates.nowMs(true))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PWaitingYes() = DockScreen(DockUiState.WaitingYes(GalleryStates.bedtime), false, null, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PSending() = DockScreen(DockUiState.Sending(DeviceGlyph.AC, 26), false, null, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PAcknowledged() = DockScreen(DockUiState.Acknowledged(26), false, GalleryStates.receipt, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PAcknowledgedNight() = DockScreen(DockUiState.Acknowledged(26), true, GalleryStates.receipt, {}, nowMs = GalleryStates.nowMs(true))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PVerified() = DockScreen(DockUiState.Verified(26), false, GalleryStates.receipt, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PVerifiedNight() = DockScreen(DockUiState.Verified(26), true, GalleryStates.receipt, {}, nowMs = GalleryStates.nowMs(true))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PSent() = DockScreen(DockUiState.SentUnconfirmed(DeviceGlyph.FAN, 2), false, GalleryStates.receipt, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PFailed() = DockScreen(DockUiState.Failed(DeviceGlyph.AC), false, GalleryStates.receipt, {}, nowMs = GalleryStates.nowMs(false))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PFailedNight() = DockScreen(DockUiState.Failed(DeviceGlyph.AC), true, GalleryStates.receipt, {}, nowMs = GalleryStates.nowMs(true))
+@Preview(widthDp = W, heightDp = H) @Composable private fun PSetup() = DockScreen(DockUiState.SetupNeeded(), false, null, {}, nowMs = GalleryStates.nowMs(false))
