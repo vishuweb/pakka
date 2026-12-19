@@ -40,6 +40,8 @@ export interface Store {
   homeById(id: string): Promise<Home | null>;
   homeByDeviceHash(hash: string): Promise<Home | null>;
   homeByChildHash(hash: string): Promise<Home | null>;
+  /** How many homes were made at or after [since], across all callers. */
+  homesSince(since: number): Promise<number>;
   /** Clears the code and returns its home; null if the code is unknown or expired (an expired code is cleared too). */
   consumeLinkCode(code: string, now: number): Promise<Home | null>;
   setChat(homeId: string, chat: number): Promise<void>;

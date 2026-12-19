@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FallbackNotifier, NullNotifier, type Fetch } from '../src/notifier.ts';
 import { NtfyNotifier } from '../src/ntfy.ts';
 import { TelegramNotifier } from '../src/telegram.ts';
+import { TG_HELP, tgAlert, tgResolved, tgWelcome } from '../src/messages.ts';
 import type { Alert, Home } from '../src/types.ts';
 import { homeWith } from './helpers.ts';
 
@@ -35,11 +36,11 @@ describe('Telegram linking', () => {
     const { app, d, homeId } = await homeWith([]);
     const res = await app.request('/tg/s3cret', hook('s3cret', 's3cret', update('/start ABCDEFGH')));
     expect(res.status).toBe(200);
-    const reply = await res.json() as { method: string; chat_id: number; text: string };
+    const reply = await res.json() as { method: string; chat_id: number; text: string; parse_mode: string };
     expect(reply.method).toBe('sendMessage');
     expect(reply.chat_id).toBe(4242);
-    expect(reply.text).toContain('Not an emergency service: call 112');
-    expect(reply.text).toMatch(/awaaz, video/);
+    expect(reply.parse_mode).toBe('HTML');
+    expect(reply.text).toBe(tgWelcome('MAA'));
     expect((await d.store.homeById(homeId))?.tgChat).toBe(4242);
 
     const again = await app.request('/tg/s3cret', hook('s3cret', 's3cret', update('/start ABCDEFGH', 999)));
@@ -64,6 +65,7 @@ describe('Telegram linking', () => {
     const { app, d, homeId } = await homeWith([]);
     const res = await app.request('/tg/s3cret', hook('s3cret', 's3cret', update('hello')));
     expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ method: 'sendMessage', chat_id: 4242, text: TG_HELP, parse_mode: 'HTML' });
     expect((await d.store.homeById(homeId))?.tgChat).toBeNull();
   });
 });
@@ -74,14 +76,14 @@ describe('push', () => {
     const ref = await new TelegramNotifier('T0KEN', f).send(home(), alert);
     expect(ref).toBe('tg:4242:77');
     expect(calls[0]?.url).toBe('https://api.telegram.org/botT0KEN/sendMessage');
-    expect(calls[0]?.body).toMatchObject({ chat_id: 4242, text: expect.stringContaining('AC jawab nahi de raha') });
+    expect(calls[0]?.body).toMatchObject({ chat_id: 4242, text: tgAlert('MAA', 'AC_NOT_RESPONDING', false), parse_mode: 'HTML' });
   });
 
   it('edits instead of deleting when delete fails', async () => {
     const { f, calls } = fakeFetch((url) => url.endsWith('/deleteMessage') ? { status: 400, json: { ok: false } } : { json: { ok: true, result: true } });
     await new TelegramNotifier('T0KEN', f).remove(home(), { ...alert, msgRef: 'tg:4242:77' });
     expect(calls.map((c) => c.url.split('/').pop())).toEqual(['deleteMessage', 'editMessageText']);
-    expect(calls[1]?.body).toMatchObject({ chat_id: 4242, message_id: 77, text: 'Theek ho gaya.' });
+    expect(calls[1]?.body).toMatchObject({ chat_id: 4242, message_id: 77, text: tgResolved('MAA', 'AC_NOT_RESPONDING'), parse_mode: 'HTML' });
   });
 
   it('falls back to ntfy when no chat is linked', async () => {

@@ -1,13 +1,15 @@
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { LINK_CODE_RE, TOKEN_RE, newId, newLinkCode, newToken, newTopic, safeEqual, sha256 } from './crypto.ts';
-import { BOT_HELP, LINK_FAILED, welcome } from './messages.ts';
+import { TG_HELP, TG_LINK_FAILED, tgWelcome } from './messages.ts';
 import { coarseWhen, notFoundPage, renderPage } from './page.ts';
 import { FAULT_TYPES, HOME_LABELS, type Alert, type Deps, type FaultType, type Home } from './types.ts';
 
 const HOUR = 3_600_000;
 export const LINK_TTL_MS = 24 * HOUR;
 export const MAX_ALERTS_PER_HOUR = 10;
+/** New homes per hour from everyone together. The release app carries the relay address, so this bounds what a stranger can fill. */
+export const MAX_HOMES_PER_HOUR = 30;
 const MAX_BODY = 4_096;
 const KEY_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -60,6 +62,7 @@ export function createApp(d: Deps): Hono {
   app.post('/v1/homes', async (c) => {
     const b = await readStrict(c, ['label']);
     if (!b || !isOneOf(HOME_LABELS, b.label)) return bad(c);
+    if ((await d.store.homesSince(d.now() - HOUR)) >= MAX_HOMES_PER_HOUR) return c.json({ error: 'too many' }, 429);
     const deviceToken = newToken(d.randomBytes);
     const childToken = newToken(d.randomBytes);
     const now = d.now();
@@ -173,13 +176,14 @@ export function createApp(d: Deps): Hono {
     const chat = msg?.chat?.id;
     if (typeof chat !== 'number' || typeof msg?.text !== 'string') return c.body(null, 200);
     // Answering in the webhook response saves a call to Telegram.
-    const reply = (text: string) => c.json({ method: 'sendMessage', chat_id: chat, text });
+    const reply = (text: string) =>
+      c.json({ method: 'sendMessage', chat_id: chat, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } });
     const m = /^\/start(?:@\w+)?(?:\s+(\S+))?$/.exec(msg.text.trim());
-    if (!m?.[1]) return reply(BOT_HELP);
+    if (!m?.[1]) return reply(TG_HELP);
     const home = LINK_CODE_RE.test(m[1]) ? await d.store.consumeLinkCode(m[1], d.now()) : null;
-    if (!home) return reply(LINK_FAILED);
+    if (!home) return reply(TG_LINK_FAILED);
     await d.store.setChat(home.id, chat);
-    return reply(welcome(home.label));
+    return reply(tgWelcome(home.label));
   });
 
   return app;

@@ -11,6 +11,8 @@ export class MemStore implements Store {
 
   async homeByDeviceHash(hash: string) { return copy([...this.homes.values()].find((h) => h.deviceHash === hash)); }
 
+  async homesSince(since: number) { return [...this.homes.values()].filter((h) => h.created >= since).length; }
+
   async homeByChildHash(hash: string) { return copy([...this.homes.values()].find((h) => h.childHash === hash)); }
 
   async consumeLinkCode(code: string, now: number) {

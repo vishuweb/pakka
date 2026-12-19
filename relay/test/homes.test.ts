@@ -23,6 +23,18 @@ describe('homes', () => {
     expect(stored).not.toContain(b.childUrl!.split('/c/')[1]);
   });
 
+  it('caps new homes at 30 an hour across all callers', async () => {
+    const d = deps();
+    const app = createApp(d);
+    const post = () => app.request('/v1/homes', json({ label: 'GHAR' }));
+    for (let i = 0; i < 30; i++) expect((await post()).status).toBe(201);
+    const over = await post();
+    expect(over.status).toBe(429);
+    expect(await over.json()).toEqual({ error: 'too many' });
+    d.clock.t += 3_600_000 + 1;
+    expect((await post()).status).toBe(201);
+  });
+
   it('rejects a free-text label', async () => {
     const res = await createApp(deps()).request('/v1/homes', json({ label: 'Sunita Sharma' }));
     expect(res.status).toBe(400);

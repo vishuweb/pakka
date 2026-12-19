@@ -39,6 +39,11 @@ export class SqlStore implements Store {
 
   homeByChildHash(hash: string) { return this.home('SELECT * FROM homes WHERE child_hash = ?', hash); }
 
+  async homesSince(since: number) {
+    const r = await this.db.first<{ n: number }>('SELECT COUNT(*) AS n FROM homes WHERE created >= ?', [since]);
+    return r?.n ?? 0;
+  }
+
   async consumeLinkCode(code: string, now: number) {
     // One statement, so two chats racing for the same code can't both win.
     const r = await this.db.first<HomeRow>(

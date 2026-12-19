@@ -9,15 +9,16 @@ The relay never sends anything to the dock. Pakka is not an emergency service: c
 - **A home:** a label (`MAA`, `PAPA`, `NANI`, `NANA`, `DADI`, `DADA` or `GHAR`), never a name. It also holds SHA-256 hashes of the dock's token and the child's page token, the Telegram chat once linked, a random ntfy topic, and the fault types the parent allowed.
 - **An alert:** its type, the dock's idempotency key, a night flag and when it arrived. It is deleted when resolved, together with its Telegram message.
 - **Nothing else.** No names, phone numbers, voice, video, photos or free text. A body with a missing or extra field gets a 400. Requests are not logged.
-- **Messages are fixed text**, for example: *Pakka: AC jawab nahi de raha (raat mein). Maa ko call karein. Not an emergency service: call 112. Elderline 14567 (8 am–8 pm).*
-- **Times shown to the child are coarse:** abhi, aaj, raat mein, kal or pehle. A fault the dock held overnight arrives in the morning, marked "raat mein".
+- **Messages are fixed text.** Telegram gets a headline layout: **Maa ka AC jawab nahi de raha**, then *Pakka ko AC se jawab nahi mila.*, a night line when it happened at night, **Maa ko call karein.**, and the footer *Not an emergency service: call 112. Elderline 14567 (8 am–8 pm)*. The ntfy fallback gets the same facts on one line: *Pakka: AC jawab nahi de raha (raat mein). Maa ko call karein. Not an emergency service: call 112. Elderline 14567 (8 am–8 pm).* A closed alert is deleted, or after 48 h edited to *Yeh khabar band ho gayi.*
+- **Times shown to the child are coarse:** abhi, aaj, raat mein, kal or pehle. A fault the dock held overnight is sent at 06:00 or later (later if the phone had no data), marked as having happened at night.
 - **At most 10 alerts per home per hour.** More get a 429 and nothing is sent.
+- **At most 30 new homes per hour, from everyone together.** More get a 429. No caller address is stored to count them.
 
 ## API
 
 | Route | Auth | Result |
 |---|---|---|
-| `POST /v1/homes {label}` | none | `201 {homeId, deviceToken, linkCode, childUrl}`. The link code is single-use and lasts 24 h |
+| `POST /v1/homes {label}` | none | `201 {homeId, deviceToken, linkCode, childUrl}`. The link code is single-use and lasts 24 h. `429` past 30 new homes in the last hour |
 | `PUT /v1/homes/:id/consent {allowed: [types]}` | dock token | `204`. Open alerts of a type no longer allowed are removed |
 | `DELETE /v1/homes/:id` | dock token | `204`. The home, its alerts and their messages are deleted |
 | `POST /v1/alerts {type, key, night}` | dock token | `202 {id}`. A retry with the same key returns the same id. `403` for a type the parent didn't allow, `429` over the cap, `502` if the push failed (nothing is kept, so the dock retries) |
@@ -52,6 +53,7 @@ You need a Cloudflare account and a Telegram bot made with @BotFather.
    ```
    curl -s "https://api.telegram.org/bot<TG_TOKEN>/setWebhook" -d "url=https://<worker-host>/tg/<TG_SECRET>" -d "secret_token=<TG_SECRET>"
    ```
+   Then check it: `curl -s "https://api.telegram.org/bot<TG_TOKEN>/getWebhookInfo"` must show your Worker's `/tg/` address and no `last_error_message`. The smoke test below doesn't touch Telegram, so it passes even when the bot can't reach the relay.
 7. `node scripts/smoke.mjs https://<worker-host>`. It registers a home, posts an alert, resolves it, deletes the home, and prints PASS or FAIL for each step.
 8. In the app, open Alerts, enter `https://<worker-host>` and the bot's name, and press Register. The child scans the QR and presses Start in Telegram.
 

@@ -35,6 +35,16 @@ describe.each(stores)('%s', (_name, make) => {
     expect(await s.homeByChildHash('dev-h1')).toBeNull();
   });
 
+  it('counts homes made at or after a time', async () => {
+    const s = make();
+    await s.createHome(home('h1', { created: 1_000 }));
+    await s.createHome(home('h2', { created: 2_000 }));
+    await s.createHome(home('h3', { created: 3_000 }));
+    expect(await s.homesSince(2_000)).toBe(2);
+    expect(await s.homesSince(3_001)).toBe(0);
+    expect(await s.homesSince(0)).toBe(3);
+  });
+
   it('a link code works once, before it expires', async () => {
     const s = make();
     await s.createHome(home('h1', { linkCode: 'AAAA2222', linkExpires: 5_000 }));

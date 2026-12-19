@@ -1,10 +1,10 @@
-import { RESOLVED, messageFor } from './messages.ts';
+import { tgAlert, tgResolved } from './messages.ts';
 import { PUSH_TIMEOUT_MS, type Fetch } from './notifier.ts';
 import type { Alert, Home, Notifier } from './types.ts';
 
 interface TgReply { ok: true; result: unknown }
 
-/** Sends the fixed message to the linked chat; on resolve deletes it, or edits it to "Theek ho gaya." if Telegram won't delete it (after 48 h). */
+/** Sends the fixed message to the linked chat (Telegram HTML); when the alert is closed deletes it, or, if Telegram won't (after 48 h), edits it to the struck-through headline and "Yeh khabar band ho gayi.". */
 export class TelegramNotifier implements Notifier {
   private readonly api: string;
   private readonly fetch: Fetch;
@@ -18,7 +18,8 @@ export class TelegramNotifier implements Notifier {
     if (home.tgChat === null) return null;
     const r = await this.call('sendMessage', {
       chat_id: home.tgChat,
-      text: messageFor(home.label, a.type, a.night),
+      text: tgAlert(home.label, a.type, a.night),
+      parse_mode: 'HTML',
       link_preview_options: { is_disabled: true },
     });
     const id = (r?.result as { message_id?: unknown } | undefined)?.message_id;
@@ -26,12 +27,12 @@ export class TelegramNotifier implements Notifier {
     return `tg:${home.tgChat}:${id}`;
   }
 
-  async remove(_home: Home, a: Alert): Promise<void> {
+  async remove(home: Home, a: Alert): Promise<void> {
     const m = /^tg:(-?\d+):(\d+)$/.exec(a.msgRef ?? '');
     if (!m) return;
     const target = { chat_id: Number(m[1]), message_id: Number(m[2]) };
     if (await this.call('deleteMessage', target)) return;
-    await this.call('editMessageText', { ...target, text: RESOLVED });
+    await this.call('editMessageText', { ...target, text: tgResolved(home.label, a.type), parse_mode: 'HTML' });
   }
 
   /** Null on any failure. Never logs: the URL holds the bot token. */
