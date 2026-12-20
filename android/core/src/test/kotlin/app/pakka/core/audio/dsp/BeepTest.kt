@@ -163,4 +163,12 @@ class BeepTest {
         }
         assertNull(c.classify(BeepEvent(0, 100, 3900, 5)), "five beeps, not supported")
     }
+
+    @Test fun `a long LG beep after an on command is the expected kind, not STOP`() {
+        val c = BeepClassifier(lgLearned)
+        assertEquals(BeepKind.START, c.classify(BeepEvent(0, 143, 3934, 1), expected = BeepKind.START))
+        assertEquals(BeepKind.SET, c.classify(BeepEvent(0, 146, 3935, 2), expected = BeepKind.SET))
+        assertEquals(BeepKind.STOP, c.classify(BeepEvent(0, 262, 3934, 1), expected = BeepKind.SET), "too long for SET: still STOP")
+        assertNull(c.classify(BeepEvent(0, 125, 2824, 2), expected = BeepKind.STOP), "not the AC's tone")
+    }
 }

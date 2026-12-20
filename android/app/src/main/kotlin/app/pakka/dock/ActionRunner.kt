@@ -1052,12 +1052,12 @@ class ActionRunner(
             } else {
                 val heard = beeps.beeps(tx.endNs, verify.toMs.toLong()).filter { verify.contains(tx.endNs, it.onsetNs) }
                 heard.forEach { t.beepDelayMs += ((it.onsetNs - tx.endNs) / 1_000_000).toInt() }
-                val kinds = heard.mapNotNull { classifier.classify(it) }
+                val kinds = heard.mapNotNull { classifier.classify(it, expected) }
                 val kind = if (expected != null && expected in kinds) expected else kinds.firstOrNull()
                 t.beepKind = kind
                 // Field tuning: each beep heard after the send, against the learned templates (no audio, no words).
                 Log.i(TAG, "beeps after send: " + heard.joinToString { e ->
-                    "+${(e.onsetNs - tx.endNs) / 1_000_000} ms ${e.freqHz} Hz ${e.durationMs} ms x${e.count} -> ${classifier.classify(e)}"
+                    "+${(e.onsetNs - tx.endNs) / 1_000_000} ms ${e.freqHz} Hz ${e.durationMs} ms x${e.count} -> ${classifier.classify(e, expected)}"
                 } + "; expected $expected; templates ${templates()}")
                 val shown = display?.read(tx.endNs + DISPLAY_AFTER_NS)
                 t.display(shown)

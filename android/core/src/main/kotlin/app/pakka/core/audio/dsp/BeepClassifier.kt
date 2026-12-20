@@ -7,19 +7,27 @@ import kotlin.math.abs
 /**
  * Names a beep by the learned templates; null when none matches (for example LG's five beeps, "not supported").
  *
- * Measured on the first real AC (an LG, 20 Dec): its beeps came 3,839-3,936 Hz and 43-97 ms long, so a match allows
+ * Measured on the first real AC (an LG, 20 Dec): its beeps came 3,832-3,936 Hz and 43-146 ms long, so a match allows
  * [FREQ_TOL] on the tone and [DUR_TOL] on the length, wider than [BeepTemplate.matches]' defaults; the pulses may be
  * one more than learned. The templates are [settled] first.
  */
 class BeepClassifier(learned: Map<BeepKind, BeepTemplate>) {
     val templates: Map<BeepKind, BeepTemplate> = settled(learned)
 
-    fun classify(e: BeepEvent): BeepKind? =
-        templates.entries.filter { it.value.matches(e, FREQ_TOL, DUR_TOL) }.minByOrNull { it.value.distance(e) }?.key
+    /**
+     * The kind [e] matches; [expected] wins whenever it matches at all. On the LG every beep had one tone and lengths
+     * of 43-146 ms, so a long "set" beep sat nearer the 262 ms STOP than the 90 ms START, and a right answer was read
+     * as the wrong way round (20 Dec).
+     */
+    fun classify(e: BeepEvent, expected: BeepKind? = null): BeepKind? {
+        val fits = templates.entries.filter { it.value.matches(e, FREQ_TOL, DUR_TOL) }
+        if (expected != null && fits.any { it.key == expected }) return expected
+        return fits.minByOrNull { it.value.distance(e) }?.key
+    }
 
     companion object {
         const val FREQ_TOL = 0.03
-        const val DUR_TOL = 0.60
+        const val DUR_TOL = 0.75
 
         /** Templates closer than this in tone are one buzzer; one further than [APART] from both was learned wrong. */
         private const val SAME = 0.03
