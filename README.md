@@ -6,6 +6,10 @@
 > ### 📄 [View the pitch deck (PDF) →](docs/Pakka-pitch-deck.pdf)
 > 13 slides: the problem, how Pakka works, pairing without an IR receiver, business and the prototype plan.
 
+> [!NOTE]
+> ### 📱 [Download the prototype APK (v0.1.0) →](https://github.com/vishuweb/pakka/releases/download/v0.1.0/app-release.apk)
+> Android 11 or later, arm64. On a phone without an IR blaster it opens in demo mode with a virtual AC, and every result is labelled "Simulated result". Install steps and what works are on the [release page](https://github.com/vishuweb/pakka/releases/tag/v0.1.0).
+
 > The parent taps a bedside button and says *"So raha hoon"*. A phone docked facing the AC turns the TV off, sets the fan to 2, and sets the AC to 26 °C and has it switched off at 4 am. Then it **listens for that AC's own beep, or reads its display when it is lit,** to confirm the AC received the command, and checks the TV by sound. If something didn't work, it retries. It alerts the child in another city only if it still can't fix the problem and the parent has agreed to alerts.
 
 ---
@@ -183,6 +187,10 @@ Pakka's difference is that **a phone with no IR receiver senses the AC's respons
 
 ## What the phone does
 
+<p align="center">
+  <img src="docs/pakka-architecture.svg" width="100%" alt="Pakka architecture: on the phone, a press opens a short mic window; fixed Hindi phrases (Vosk) or, on 8 GB phones, Gemma 4 E2B plan the command within fixed safety limits; Pakka reads the plan back and sends only after a second press; the IR blaster sends to the AC, TV, set-top box and fan; Pakka checks by the AC's own beep, the AC display digits or the TV's sound, retries once and tells the parent. Only alerts need data: a queue on the phone, a relay and a Telegram bot to the child.">
+</p>
+
 | Phone part | Job in Pakka |
 |---|---|
 | **IR blaster** | Sends the full AC state, plus TV, set-top box and fan commands |
@@ -203,6 +211,27 @@ Pakka's difference is that **a phone with no IR receiver senses the AC's respons
 ## Final on the iQOO 16
 
 On the iQOO 16, Gemma 4 takes **the voice command and the display photo together**, on the phone. For example: "kal raat jaisa kar do, par 2 baje band". The same flow on an ordinary IR phone falls back to fixed phrases.
+
+## Prototype status (Round 2, 20 Dec)
+
+**Try it:** install the APK, press the big button and say "AC 24 kar do" (or say nothing, then press again for yes). Pakka reads the plan back, sends only after a second press within 10 s, then listens for the AC's beep. To see a failure in demo mode: hold a top corner for 3 s, tap Version 7 times, then Developer > Unplug. Pakka retries once and tells the parent; with alerts set up, the child gets a Telegram alert.
+
+| | |
+|---|---|
+| **Tested on one real LG AC, from a Xiaomi Mi 10i** | The read-back and the yes press; pairing by beep timing (38.6 s, one run); the AC's beep on a set command and on an off command; a failure with the phone's IR window covered (no beep after two sends, and the parent is told) |
+| **Also tested** | Telegram alerts through the relay; Gemma 4 E2B on a realme NARZO 70 Pro (8 GB), where a typed request took 8–10 s |
+| **Simulated** | The pairing speed-up figures in "Pairing without an IR receiver" above |
+| **Not tested yet** | A TV, set-top box or fan; any other AC; reading an AC's display with the camera; the usability test with people aged 60+ |
+
+The evaluation plan below is what we set out to measure; the rows above are what was done by the Round 2 deadline.
+
+### Screenshots
+
+From the screen recordings of the Mi 10i in the demo, on the real LG AC (not mock-ups).
+
+<table><tr><td align="center" width="16%"><img src="docs/screenshots/01-listening.png" alt="Ready: press, then speak" width="100%"><br><sub>Ready: press, then speak</sub></td><td align="center" width="16%"><img src="docs/screenshots/02-read-back.png" alt="The plan, read back before anything is sent" width="100%"><br><sub>The plan, read back before anything is sent</sub></td><td align="center" width="16%"><img src="docs/screenshots/03-beep-heard.png" alt=""AC ne beep kiya": the AC's beep was heard" width="100%"><br><sub>"AC ne beep kiya": the AC's beep was heard</sub></td><td align="center" width="16%"><img src="docs/screenshots/04-no-answer.png" alt="No beep after two sends: the parent is told what to do" width="100%"><br><sub>No beep after two sends: the parent is told what to do</sub></td><td align="center" width="16%"><img src="docs/screenshots/05-pairing.png" alt="Set-up: finding the AC's code by its beep" width="100%"><br><sub>Set-up: finding the AC's code by its beep</sub></td><td align="center" width="16%"><img src="docs/screenshots/06-paired.png" alt="Paired with the LG" width="100%"><br><sub>Paired with the LG</sub></td></tr></table>
+
+<p align="center"><img src="docs/screenshots/07-telegram-alert.png" width="46%" alt="The child's Telegram: 'Maa ka AC jawab nahi de raha', then 'Maa ko call karein' and the call-112 line"><br><sub>The alert on the child's Telegram when the AC doesn't answer (from a test on 20 Dec). It says: Maa's AC is not responding; call Maa.</sub></p>
 
 ## Evaluation plan (prototype, Dec 16–20)
 

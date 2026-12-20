@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 780" width="1200" height="780" role="img" aria-labelledby="t d">
+<title id="t">Pakka architecture</title>
+<desc id="d">Inside the phone: a press opens a short microphone window; fixed Hindi phrases are matched by Vosk, and on 8 GB phones free-form requests go to Gemma 4 E2B within fixed safety limits; Pakka reads the plan back and sends only after a second press; the IR blaster sends to the AC, TV, set-top box and fan; Pakka then checks by the AC's own beep, the AC display digits, or the TV's sound, retries once, and tells the parent. All of that works offline. Only alerts need data: a queue on the phone, a relay, and a Telegram bot to the child, for alert kinds the parent said yes to.</desc>
+<defs>
+<marker id="aa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#FFB01F"/></marker>
+<marker id="ac" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#FF6B5E"/></marker>
+<marker id="ab" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#7FB8F0"/></marker>
+<marker id="ai" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#EDE1D4"/></marker>
+<style>
+text { font-family: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif; }
+.h { font-size: 26px; font-weight: 700; fill: #EDE1D4; }
+.t { font-size: 15.5px; font-weight: 600; }
+.s { font-size: 12.5px; fill: #B9AB98; }
+.k { font-size: 12.5px; font-weight: 700; letter-spacing: .14em; }
+.k2 { font-size: 11px; font-weight: 700; letter-spacing: .16em; }
+.flow { stroke-dasharray: 7 7; animation: dash 1.1s linear infinite; }
+.slow { animation-duration: 1.8s; }
+.back { animation-duration: 1.4s; }
+.ring { transform-box: fill-box; transform-origin: center; animation: ring 1.5s ease-out infinite; }
+@keyframes dash { to { stroke-dashoffset: -28; } }
+@keyframes ring { from { transform: scale(.6); opacity: .9; } to { transform: scale(3.2); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .flow, .ring { animation: none; } .ring { opacity: 0; } }
+</style>
+</defs>
+<rect width="1200" height="780" rx="18" fill="#0B0907"/>
+<text x="40" y="46" class="h">How Pakka is built</text>
+<text x="1160" y="44" text-anchor="end" class="s">amber: commands · white: what Pakka senses · coral: failure path</text>
+<rect x="236" y="70" width="640" height="620" rx="26" fill="#120E09" stroke="#4F4539" stroke-width="2"/>
+<text x="260" y="100" text-anchor="start" class="k" fill="#FFB01F">SPARE ANDROID PHONE WITH AN IR BLASTER</text>
+<text x="852" y="100" text-anchor="end" class="s" fill="#B9AB98">works offline</text>
+<text x="260" y="124" text-anchor="start" class="k2" fill="#B9AB98">1  LISTEN</text>
+<text x="260" y="224" text-anchor="start" class="k2" fill="#B9AB98">2  UNDERSTAND</text>
+<text x="260" y="344" text-anchor="start" class="k2" fill="#B9AB98">3  CONFIRM</text>
+<text x="260" y="444" text-anchor="start" class="k2" fill="#B9AB98">4  SEND</text>
+<text x="260" y="544" text-anchor="start" class="k2" fill="#B9AB98">5  CHECK</text>
+<rect class="" x="260" y="132" width="180" height="56" rx="12" fill="#1C1710" stroke="#4F4539" stroke-width="1.5"/>
+<text x="350.0" y="155.0" text-anchor="middle" class="t" fill="#EDE1D4">Bed button or tap</text>
+<text x="350.0" y="174.0" text-anchor="middle" class="s">opens a short mic window</text>
+<rect class="" x="470" y="132" width="180" height="56" rx="12" fill="#1C1710" stroke="#4F4539" stroke-width="1.5"/>
+<text x="560.0" y="155.0" text-anchor="middle" class="t" fill="#EDE1D4">Voice activity</text>
+<text x="560.0" y="174.0" text-anchor="middle" class="s">Silero VAD</text>
+<rect class="" x="680" y="132" width="172" height="56" rx="12" fill="#1C1710" stroke="#4F4539" stroke-width="1.5"/>
+<text x="766.0" y="155.0" text-anchor="middle" class="t" fill="#EDE1D4">Night and chup modes</text>
+<text x="766.0" y="174.0" text-anchor="middle" class="s">face down: mic, camera off</text>
+<rect class="" x="260" y="232" width="180" height="76" rx="12" fill="#1C1710" stroke="#FFB01F" stroke-width="1.5"/>
+<text x="350.0" y="265.0" text-anchor="middle" class="t" fill="#EDE1D4">Fixed Hindi phrases</text>
+<text x="350.0" y="284.0" text-anchor="middle" class="s">Vosk, any IR phone</text>
+<rect class="" x="470" y="232" width="180" height="76" rx="12" fill="#1C1710" stroke="#4F4539" stroke-width="1.5"/>
+<text x="560.0" y="265.0" text-anchor="middle" class="t" fill="#EDE1D4">Gemma 4 E2B</text>
+<text x="560.0" y="284.0" text-anchor="middle" class="s">LiteRT-LM, 8 GB phones</text>
+<rect class="" x="680" y="232" width="172" height="76" rx="12" fill="#1C1710" stroke="#4F4539" stroke-width="1.5"/>
+<text x="766.0" y="265.0" text-anchor="middle" class="t" fill="#EDE1D4">Safety limits</text>
+<text x="766.0" y="284.0" text-anchor="middle" class="s">fixed tools, 18–30 °C</text>
+<rect class="" x="260" y="352" width="285" height="56" rx="12" fill="#1C1710" stroke="#4F4539" stroke-width="1.5"/>
+<text x="402.5" y="385.0" text-anchor="middle" class="t" fill="#EDE1D4">Reads the plan back in Hindi</text>
+<rect class="" x="567" y="352" width="285" height="56" rx="12" fill="#1C1710" stroke="#FFB01F" stroke-width="1.5"/>
+<text x="709.5" y="375.0" text-anchor="middle" class="t" fill="#EDE1D4">Sends only after a second press</text>
+<text x="709.5" y="394.0" text-anchor="middle" class="s">within 10 s</text>
+<rect class="" x="260" y="452" width="592" height="56" rx="12" fill="#1C1710" stroke="#4F4539" stroke-width="1.5"/>
+<text x="556.0" y="475.0" text-anchor="middle" class="t" fill="#EDE1D4">IR blaster: 9 AC protocols, TV, set-top box, fan</text>
+<text x="556.0" y="494.0" text-anchor="middle" class="s">never a code that toggles AC power</text>
+<rect class="" x="260" y="552" width="180" height="76" rx="12" fill="#1C1710" stroke="#FFB01F" stroke-width="1.5"/>
+<text x="350.0" y="585.0" text-anchor="middle" class="t" fill="#EDE1D4">AC's own beep</text>
+<text x="350.0" y="604.0" text-anchor="middle" class="s">microphone</text>
+<rect class="" x="470" y="552" width="180" height="76" rx="12" fill="#1C1710" stroke="#4F4539" stroke-width="1.5"/>
+<text x="560.0" y="585.0" text-anchor="middle" class="t" fill="#EDE1D4">AC display digits</text>
+<text x="560.0" y="604.0" text-anchor="middle" class="s">camera, read then deleted</text>
+<rect class="" x="680" y="552" width="172" height="76" rx="12" fill="#1C1710" stroke="#4F4539" stroke-width="1.5"/>
+<text x="766.0" y="585.0" text-anchor="middle" class="t" fill="#EDE1D4">TV sound</text>
+<text x="766.0" y="604.0" text-anchor="middle" class="s">microphone</text>
+<text x="556" y="664" text-anchor="middle" class="s" fill="#B9AB98">Not confirmed: one retry, then the parent is told plainly. Every command leaves a receipt on the phone.</text>
+<path d="M440 160 H464" fill="none" stroke="#FFB01F" stroke-width="2.2" class="flow" style="animation-delay:0s" marker-end="url(#aa)"/>
+<path d="M560 188 V208 H350 V226" fill="none" stroke="#FFB01F" stroke-width="2.2" class="flow" style="animation-delay:0.2s" marker-end="url(#aa)"/>
+<path d="M440 270 H464" fill="none" stroke="#FFB01F" stroke-width="2.2" class="flow" style="animation-delay:0.3s" marker-end="url(#aa)"/>
+<text x="452" y="262" text-anchor="start" class="s" fill="#B9AB98"></text>
+<path d="M650 270 H674" fill="none" stroke="#FFB01F" stroke-width="2.2" class="flow" style="animation-delay:0.4s" marker-end="url(#aa)"/>
+<path d="M350 308 V346" fill="none" stroke="#FFB01F" stroke-width="2.2" class="flow" style="animation-delay:0.5s" marker-end="url(#aa)"/>
+<path d="M545 380 H561" fill="none" stroke="#FFB01F" stroke-width="2.2" class="flow" style="animation-delay:0.6s" marker-end="url(#aa)"/>
+<path d="M709 408 V446" fill="none" stroke="#FFB01F" stroke-width="2.2" class="flow" style="animation-delay:0.7s" marker-end="url(#aa)"/>
+<text x="455" y="258" text-anchor="middle" class="s">no match</text>
+<circle cx="110" cy="150" r="34" fill="#1C1710" stroke="#7FB8F0" stroke-width="2"/>
+<circle cx="110" cy="140" r="10" fill="#7FB8F0"/><path d="M92 168 a18 14 0 0 1 36 0 z" fill="#7FB8F0"/>
+<text x="110" y="210" text-anchor="middle" class="t" fill="#EDE1D4">Parent</text>
+<text x="110" y="230" text-anchor="middle" class="s" fill="#B9AB98">"So raha hoon"</text>
+<path d="M146 152 H254" fill="none" stroke="#7FB8F0" stroke-width="2.2" class="flow" style="animation-delay:0s" marker-end="url(#ab)"/>
+<path d="M260 380 H180 Q110 380 110 300 V246" fill="none" stroke="#7FB8F0" stroke-width="2.2" class="flow" style="animation-delay:0.6s" marker-end="url(#ab)"/>
+<text x="128" y="402" text-anchor="start" class="s" fill="#B9AB98">hears the plan</text>
+<path d="M260 600 H150 Q84 600 84 520 V246" fill="none" stroke="#FF6B5E" stroke-width="2.2" class="flow slow" style="animation-delay:1.2s" marker-end="url(#ac)"/>
+<text x="128" y="622" text-anchor="start" class="s" fill="#B9AB98">hears the result</text>
+<rect class="" x="980" y="386" width="180" height="64" rx="12" fill="#1C1710" stroke="#FFB01F" stroke-width="1.5"/>
+<text x="1070.0" y="423.0" text-anchor="middle" class="t" fill="#EDE1D4">AC</text>
+<rect class="" x="980" y="462" width="180" height="40" rx="12" fill="#1C1710" stroke="#4F4539" stroke-width="1.5"/>
+<text x="1070.0" y="487.0" text-anchor="middle" class="t" fill="#EDE1D4">TV · set-top box</text>
+<rect class="" x="980" y="512" width="180" height="40" rx="12" fill="#1C1710" stroke="#4F4539" stroke-width="1.5"/>
+<text x="1070.0" y="537.0" text-anchor="middle" class="t" fill="#EDE1D4">Fan</text>
+<path d="M852 470 H920 Q950 470 950 440 V418 H974" fill="none" stroke="#FFB01F" stroke-width="2.2" class="flow" style="animation-delay:0.9s" marker-end="url(#aa)"/>
+<path d="M852 482 H974" fill="none" stroke="#FFB01F" stroke-width="2.2" class="flow" style="animation-delay:1.0s" marker-end="url(#aa)"/>
+<path d="M852 494 H930 Q950 494 950 520 V532 H974" fill="none" stroke="#FFB01F" stroke-width="2.2" class="flow" style="animation-delay:1.0s" marker-end="url(#aa)"/>
+<text x="906" y="458" text-anchor="middle" class="s" fill="#FFB01F">infrared</text>
+<path d="M1160 418 H1182 V590 H858" fill="none" stroke="#EDE1D4" stroke-width="2" class="flow back" marker-end="url(#ai)"/>
+<text x="1020" y="612" text-anchor="middle" class="s" fill="#EDE1D4">beep, display, sound</text>
+<circle cx="1160" cy="418" r="8" fill="none" stroke="#FFB01F" stroke-width="2" class="ring" style="animation-delay:0.0s"/>
+<circle cx="1160" cy="418" r="8" fill="none" stroke="#FFB01F" stroke-width="2" class="ring" style="animation-delay:0.5s"/>
+<circle cx="1160" cy="418" r="8" fill="none" stroke="#FFB01F" stroke-width="2" class="ring" style="animation-delay:1.0s"/>
+
+<text x="1040" y="84" text-anchor="middle" class="k" fill="#FF6B5E">NEEDS DATA</text>
+<rect class="" x="940" y="100" width="200" height="50" rx="12" fill="#1C1710" stroke="#4F4539" stroke-width="1.5"/>
+<text x="1040.0" y="120.0" text-anchor="middle" class="t" fill="#EDE1D4">Alert queue on the phone</text>
+<text x="1040.0" y="139.0" text-anchor="middle" class="s">only kinds the parent said yes to</text>
+<rect class="" x="940" y="168" width="200" height="44" rx="12" fill="#1C1710" stroke="#4F4539" stroke-width="1.5"/>
+<text x="1040.0" y="185.0" text-anchor="middle" class="t" fill="#EDE1D4">Relay</text>
+<text x="1040.0" y="204.0" text-anchor="middle" class="s">Cloudflare Workers + D1</text>
+<rect class="" x="940" y="230" width="200" height="40" rx="12" fill="#1C1710" stroke="#FF6B5E" stroke-width="1.5"/>
+<text x="1040.0" y="255.0" text-anchor="middle" class="t" fill="#EDE1D4">Telegram bot → child</text>
+<path d="M876 125 H934" fill="none" stroke="#FF6B5E" stroke-width="2.2" class="flow slow" style="animation-delay:1.6s" marker-end="url(#ac)"/>
+<path d="M1040 150 V164" fill="none" stroke="#FF6B5E" stroke-width="2.2" class="flow" style="animation-delay:1.8s" marker-end="url(#ac)"/>
+<path d="M1040 212 V226" fill="none" stroke="#FF6B5E" stroke-width="2.2" class="flow" style="animation-delay:2.0s" marker-end="url(#ac)"/>
+<text x="906" y="114" text-anchor="middle" class="s" fill="#FF6B5E">still failing</text>
+<text x="40" y="728" class="s">Code: android/core (pure Kotlin: phrases, IR frames, pairing, beep and display checks, safety limits) · android/app (dock, setup, speech, camera, alerts) · relay/ (alert relay)</text>
+<text x="40" y="752" class="t" fill="#EDE1D4">AC, TV and fan control works offline; only alerts need data. <tspan fill="#FFB01F">Not an emergency service: call 112.</tspan></text>
+</svg>
