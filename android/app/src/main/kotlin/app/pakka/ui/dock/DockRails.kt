@@ -159,8 +159,31 @@ internal fun DrawScope.drawState(g: StateGlyph, c: Color, progress: Float = 1f, 
             if (a > 0f) drawLine(c, s1, lerp(s1, Offset(w * 0.85f, h * 0.85f), a), strokeWidth = w * 0.12f, cap = StrokeCap.Round)
             if (b > 0f) drawLine(c, s2, lerp(s2, Offset(w * 0.15f, h * 0.85f), b), strokeWidth = w * 0.12f, cap = StrokeCap.Round)
         }
+        StateGlyph.RETRY -> {
+            // D6: a 300° ring open at the top, with an arrowhead at its open end: "again", never a tick.
+            val r = w * 0.34f
+            val ctr = Offset(w / 2, h / 2)
+            drawArc(c, RETRY_START, RETRY_SWEEP, false, Offset(ctr.x - r, ctr.y - r), Size(2 * r, 2 * r), style = stroke())
+            val end = Math.toRadians((RETRY_START + RETRY_SWEEP).toDouble())
+            val tip = Offset(ctr.x + (cos(end) * r).toFloat(), ctr.y + (sin(end) * r).toFloat())
+            val along = Offset(-sin(end).toFloat(), cos(end).toFloat())   // clockwise, the way the ring runs
+            val across = Offset(-along.y, along.x)
+            val len = w * 0.24f
+            val back = tip - along * (len * 0.35f)
+            val head = Path().apply {
+                moveTo(tip.x + along.x * len * 0.65f, tip.y + along.y * len * 0.65f)
+                lineTo(back.x + across.x * len * 0.5f, back.y + across.y * len * 0.5f)
+                lineTo(back.x - across.x * len * 0.5f, back.y - across.y * len * 0.5f)
+                close()
+            }
+            drawPath(head, c)
+        }
     }
 }
+
+/** The 'Phir se' ring: from 30° past 12 o'clock, round 300°, so the gap is at the top. */
+private const val RETRY_START = -60f
+private const val RETRY_SWEEP = 300f
 
 /** Each cross stroke takes this share of the cross's time. */
 private const val CROSS_STROKE = 0.57f

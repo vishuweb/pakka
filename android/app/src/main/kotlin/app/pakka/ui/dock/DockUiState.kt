@@ -1,5 +1,6 @@
 package app.pakka.ui.dock
 
+import app.pakka.core.input.Pick
 import app.pakka.core.model.Plan
 
 /**
@@ -9,9 +10,10 @@ import app.pakka.core.model.Plan
 sealed interface DockUiState {
     /**
      * [setpoint]: the AC's last setting that it confirmed, or null. [acOff]: the AC confirmed an off. [offAtMs]: a
-     * pending off-time. All three show on the bedside clock (D-31).
+     * pending off-time. All three show on the bedside clock (D-31). [bedtime]: the "Sone ka time" tile (D11), only by
+     * day ([app.pakka.ui.dock.bedtimeTileShown]); night idle has none.
      */
-    data class IdleDay(val setpoint: Int?, val offAtMs: Long? = null, val acOff: Boolean = false) : DockUiState
+    data class IdleDay(val setpoint: Int?, val offAtMs: Long? = null, val acOff: Boolean = false, val bedtime: Boolean = false) : DockUiState
 
     /** As [IdleDay], in the night palette. */
     data class IdleNight(val setpoint: Int?, val acOff: Boolean, val offAtMs: Long? = null) : DockUiState
@@ -40,6 +42,15 @@ sealed interface DockUiState {
 
     /** Face down (FR-PRIV-4): overrides every other state; nothing is drawn. */
     data object Chup : DockUiState
+
+    /**
+     * D10: the power came back and the AC will be sent [setpoint] again at [resendAtMs]; shown from [shownAtMs] (power-cut
+     * recovery's announce, by day). A press stops it.
+     */
+    data class PowerBack(val setpoint: Int, val shownAtMs: Long, val resendAtMs: Long) : DockUiState
+
+    /** D5: a second miss in a row; the devices set up, as pictures to tap ([choices], at least two). */
+    data class Picking(val choices: List<Pick>) : DockUiState
 
     /** D9: nothing set up can do this. [qr] is for a future setup link; null shows the phone-with-wrench glyph. */
     data class SetupNeeded(val qr: String? = null) : DockUiState

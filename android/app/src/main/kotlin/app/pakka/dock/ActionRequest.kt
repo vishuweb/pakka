@@ -13,6 +13,12 @@ sealed interface ActionRequest {
     /** The bed button or the talk area, while idle. */
     data object Tap : ActionRequest
 
+    /** D6: 'Phir se' on the Failed screen: the AC step that just failed, read back again for a yes. */
+    data object Retry : ActionRequest
+
+    /** D11: the bedtime tile: the bedtime plan through the same read-back and yes, with no mic. */
+    data object Bedtime : ActionRequest
+
     /** The off-time alarm fired (A10 Step 4). */
     data object OffTime : ActionRequest
 

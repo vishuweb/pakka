@@ -1,5 +1,6 @@
 package app.pakka.ui.dock
 
+import app.pakka.core.input.Pick
 import app.pakka.core.model.AcMode
 import app.pakka.core.model.AcState
 import app.pakka.core.model.FanLevel
@@ -25,6 +26,26 @@ class DockRenderTest {
     )
 
     private fun r(s: DockUiState, night: Boolean = false) = render(s, night, zone)
+
+    /** D10: the power-back countdown is not a result: no receipt, no glyph, the setpoint in the idle tone. */
+    @Test
+    fun powerBackShowsNoReceipt() {
+        val v = r(DockUiState.PowerBack(24, 1_000L, 31_000L))
+        assertFalse(v.receipt)
+        assertNull(v.state)
+        assertEquals(Centre.Digits(24, idle = true), v.centre)
+        assertNull(v.voice)
+    }
+
+    /** D5: the pictures are a question, not a result: no receipt, and V36 is the line they play. */
+    @Test
+    fun picturesHaveNoReceipt() {
+        val v = r(DockUiState.Picking(listOf(Pick.AC, Pick.FAN, Pick.TV)))
+        assertFalse(v.receipt)
+        assertEquals(listOf(DeviceGlyph.AC, DeviceGlyph.FAN, DeviceGlyph.TV), v.rail.map { it.device })
+        assertEquals(Centre.Empty, v.centre)
+        assertEquals("V36", v.voice)
+    }
 
     @Test
     fun idleDayShowsTheLastSetpoint() {
@@ -165,5 +186,20 @@ class DockRenderTest {
         val v = r(DockUiState.ReadBack(off))
         assertEquals(listOf(RailItem(DeviceGlyph.AC_OFF)), v.rail)
         assertEquals(Centre.Empty, v.centre)
+    }
+
+    /** S7-6: the receipt counts sends (0 included) rather than crossing a mark out; the bin only after a photo. */
+    @Test
+    fun theReceiptCountsSendsAndShowsTheBinOnlyAfterAPhoto() {
+        fun kinds(v: ReceiptView) = receiptItems(v).map { it.kind }
+        val none = ReceiptView(4, 0, 0, "label")
+        assertEquals(listOf(ReceiptItem.Kind.MIC, ReceiptItem.Kind.CAMERA, ReceiptItem.Kind.CLOUD), kinds(none))
+        assertEquals(listOf("4 s", "0", "0"), receiptItems(none).map { it.text })
+        val photo = ReceiptView(4, 3, 1, "label")
+        assertEquals(listOf(ReceiptItem.Kind.MIC, ReceiptItem.Kind.CAMERA, ReceiptItem.Kind.BIN, ReceiptItem.Kind.CLOUD), kinds(photo))
+        assertEquals("1", receiptItems(photo).last().text)
+        val dock = java.io.File("src/main/kotlin/app/pakka/ui/dock").walkTopDown().filter { it.extension == "kt" }.toList()
+        assertTrue(dock.isNotEmpty())
+        for (f in dock) assertFalse("crossed" in f.readText(), "${f.name}: no crossed-out mark on the dock")
     }
 }

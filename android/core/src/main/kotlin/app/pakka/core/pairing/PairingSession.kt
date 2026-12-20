@@ -51,7 +51,7 @@ class PairingSession(
     private val rates: BeepRates = BeepRates(),
     private val window: Window = Window(),
     pUnsupported: Double = 0.1,
-    private val groupBudgetMs: Int = 2_000,
+    private val groupBudgetMs: Int = GROUP_BUDGET_MS,
 ) {
     private val table = candidates
     private val frameMs = candidates.associate { it.id to it.frameMs }
@@ -122,5 +122,10 @@ class PairingSession(
         if (posterior.unsupported() >= reject || probes >= budgetBursts) return PairingStep.Done(PairingResult.Unsupported)
         val group = GroupPicker.pick(posterior, frameMs, groupBudgetMs, rates).ifEmpty { setOf(best) }
         return PairingStep.Group(group)
+    }
+
+    companion object {
+        /** The longest a group burst may take, frames and gaps (FR-PAIR-5). The pairing screen's time estimate uses it too. */
+        const val GROUP_BUDGET_MS = 2_000
     }
 }

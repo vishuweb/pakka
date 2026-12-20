@@ -89,6 +89,8 @@ PHRASES = {
     "ko_batate_rahein": ("को बताते रहें?", "ko batate rahein?"),
     "theek_hai_ab": ("ठीक है, अब", "Theek hai, ab"),
     "ko_kuch_nahi_jayega": ("को कुछ नहीं जाएगा।", "ko kuch nahi jayega."),
+    # D5, V36 after V05 on a second miss: a draft for the Hindi review.
+    "tasveer_chhuiye": ("स्क्रीन पर तस्वीर छूइए।", "Screen par tasveer chhuiye."),
 }
 
 HINDI_NUMBERS = [

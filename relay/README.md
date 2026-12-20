@@ -55,7 +55,12 @@ You need a Cloudflare account and a Telegram bot made with @BotFather.
    ```
    Then check it: `curl -s "https://api.telegram.org/bot<TG_TOKEN>/getWebhookInfo"` must show your Worker's `/tg/` address and no `last_error_message`. The smoke test below doesn't touch Telegram, so it passes even when the bot can't reach the relay.
 7. `node scripts/smoke.mjs https://<worker-host>`. It registers a home, posts an alert, resolves it, deletes the home, and prints PASS or FAIL for each step.
-8. In the app, open Alerts, enter `https://<worker-host>` and the bot's name, and press Register. The child scans the QR and presses Start in Telegram.
+8. Build the app with the address and the bot's name in `~/.gradle/gradle.properties`, never in the repo:
+   ```
+   pakka.relay.url=https://relay.example
+   pakka.relay.bot=YourAlertsBot
+   ```
+   A build without them can take both under Settings › Developer › Alert server (in a release build, tap Version 7 times first). Then open Alerts and press Register. The child scans the QR and presses Start in Telegram.
 
 `NTFY` is empty in `wrangler.toml`, so ntfy is off on Workers: on 19 Dec, calls from the Worker to ntfy.sh timed out, which failed every alert for a home with no Telegram chat. With ntfy off, such an alert still shows on the status page. Hall mode still uses ntfy when the laptop has internet.
 
@@ -68,7 +73,7 @@ npm run hall
 
 Or run `scripts/hall.ps1` (Windows) or `scripts/hall.sh`. It prints lines like `Relay URL for the dock: http://192.168.1.5:8787`.
 
-1. In the app, open Alerts, enter that URL and press Register. The app accepts plain `http://` only to a private LAN address.
+1. In the app, turn alerts off if they are on, enter that URL under Settings › Developer › Alert server and press Save, then open Alerts and press Register. The app accepts plain `http://` only to a private LAN address.
 2. On the same Wi-Fi, the child's phone opens the status page link the dock shows after Register. The page says "LAN mode" and refreshes every 10 s.
 3. If the laptop has internet, ntfy is on too, and the page shows the topic to subscribe to. Telegram isn't used in hall mode, because the bot's webhook points at the hosted relay.
 

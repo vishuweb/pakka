@@ -32,6 +32,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -72,8 +75,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -81,6 +86,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
+import app.pakka.core.input.Pick
 import app.pakka.core.model.AcState
 import app.pakka.demo.DemoMode
 import app.pakka.ui.dock.BedsideSizes.CAPTION_GAP_MM
@@ -110,7 +116,9 @@ import kotlin.math.roundToInt
  * Motion (design/MOTION-PLAN.md, D-33) explains one change and then stops: [DockMotion] decides what moves, and every
  * animation starts from a state the runner has already shown. [night]: opacity only, except the press dip under the
  * finger. [pressed]: what the parent's finger is on right now. [firstTime]: asked as a glyph, a tint or a chip is
- * composed, whether this is its first appearance in the state on screen ([Appearances]).
+ * composed, whether this is its first appearance in the state on screen ([Appearances]). [onRetry]: the 'Phir se' pill
+ * (D6), [onPick]: a picture after a second miss (D5), and [onBedtime]: the "Sone ka time" tile (D11), targets nested
+ * in the talk area that take their own tap; null (the states gallery) leaves the tap to the talk area.
  */
 @Composable
 fun BedsideDock(
@@ -126,7 +134,11 @@ fun BedsideDock(
     demoUnplugged: Boolean = false,
     pressed: Press = Press.NONE,
     firstTime: (Any) -> Boolean = { true },
+    onRetry: (() -> Unit)? = null,
+    onPick: ((Pick) -> Unit)? = null,
+    onBedtime: (() -> Unit)? = null,
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val taps = DockTaps(onRetry, onPick, onBedtime)
     val portrait = maxHeight >= maxWidth
     // The idle clock, and the setup screen that can stand in for it all day, move a little every minute, so nothing
     // burns into an OLED panel left on all day. The step glides over 1 s while the same screen stays up, and snaps
@@ -142,15 +154,16 @@ fun BedsideDock(
     )
     SideEffect { last.value = view }
     val demo = demoAc != null
-    // The plan's rows, here so the rows below know when they have gone: the receipt's row (and upright in the demo the
-    // "Simulated result" line) is kept only then, so the value's box changes once as Sending arrives (P1-05, P1-08).
+    // The plan's rows, here so the rows below know when they have gone: the receipt's row is kept only then, so the
+    // value's box changes once as Sending arrives (P1-05, P1-08).
     val plan = rememberPlanRows(view)
     val bottomRows = keepsReceiptRow(view, plan.shown != null)
     val target = rememberUpdatedState(view)
     CompositionLocalProvider(LocalDemo provides demo, LocalFirstTime provides firstTime) {
         Column(Modifier.fillMaxSize().offset { shift.value }, horizontalAlignment = Alignment.CenterHorizontally) {
-            // The demo label sits outside every animation: it is there in the same frame as the result, never faded.
-            if (demoAc != null) DemoPill(demoAc, demoUnplugged, demoLabel, p, inline = !portrait, keepLine = bottomRows)
+            // The demo label sits outside every animation: it is there in the same frame as the result, never faded. Upright
+            // it is under the result's words (S7-4), so nothing under the pill changes and the small clock stays put.
+            if (demoAc != null) DemoPill(demoAc, demoUnplugged, demoLabel, p, inline = !portrait)
             if (notice != null) Words(notice, 4f, p.muted)
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val oneMm = mm(1f)
@@ -177,8 +190,8 @@ fun BedsideDock(
                     Box(Modifier.fillMaxSize().goneOnLeaving(this) { goneAtOnce(v, target.value, demo) }) {
                         when {
                             v.clock == ClockSize.NONE -> Unit
-                            portrait -> Portrait(v, plan, nowMs, zone, p, night, pressed, wMm, hMm)
-                            else -> Landscape(v, plan, nowMs, zone, p, night, pressed, wMm, hMm)
+                            portrait -> Portrait(v, plan, nowMs, zone, p, night, pressed, wMm, hMm, taps, demoLabel)
+                            else -> Landscape(v, plan, nowMs, zone, p, night, pressed, wMm, hMm, taps)
                         }
                     }
                 }
@@ -187,6 +200,13 @@ fun BedsideDock(
         }
     }
 }
+
+/**
+ * The targets nested in the talk area, each taking its own tap so the talk area under it does not fire: the 'Phir se'
+ * pill (D6), the pictures (D5) and the bedtime tile (D11). Null where there is none to take it (the states gallery), so
+ * a tap there is the talk area's.
+ */
+private class DockTaps(val onRetry: (() -> Unit)?, val onPick: ((Pick) -> Unit)?, val onBedtime: (() -> Unit)?)
 
 /** Demo mode is on: a result then leaves in the same frame as its "Simulated result" label ([leavesAtOnce]). */
 private val LocalDemo = staticCompositionLocalOf { false }
@@ -229,13 +249,20 @@ private fun <T : Any> rememberLast(v: T?): T? {
 }
 
 @Composable
-private fun Portrait(v: BedsideView, plan: PlanRowsState, nowMs: Long, zone: ZoneId, p: BedsidePalette, night: Boolean, pressed: Press, wMm: Float, hMm: Float) =
+private fun Portrait(
+    v: BedsideView, plan: PlanRowsState, nowMs: Long, zone: ZoneId, p: BedsidePalette, night: Boolean, pressed: Press, wMm: Float, hMm: Float,
+    taps: DockTaps, demoLabel: String?,
+) =
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (v.clock == ClockSize.LARGE) {
             val mic = v.hero as? Hero.Mic
             val disc = mic?.let { BedsideSizes.discMm(it.state, wMm, hMm) }
+            // D11: upright the bedtime tile goes under the chips, away from the button.
+            val tile = if (v.bedtime) BedsideSizes.TILE_MM else 0f
             Spacer(Modifier.weight(1f))
-            ClockBlock(v, nowMs, zone, p, BedsideSizes.idleClockMm(v, wMm, hMm, BedsideSizes.CLOCK_MAX_PORTRAIT_MM, disc), wMm)
+            ClockBlock(v, nowMs, zone, p, BedsideSizes.idleClockMm(v, wMm, hMm, BedsideSizes.CLOCK_MAX_PORTRAIT_MM, disc, tile), wMm) {
+                BedtimeTileIn(v.bedtime, p, taps.onBedtime, BedsideSizes.GAP_MM)
+            }
             Spacer(Modifier.weight(1f))
             if (mic != null && disc != null) {
                 MicDisc(mic.state, p, night, disc, pressed == Press.DISC)
@@ -247,7 +274,7 @@ private fun Portrait(v: BedsideView, plan: PlanRowsState, nowMs: Long, zone: Zon
             Spacer(Modifier.height(mm(2f)))
             // The centre, its chips, "Haan" and its line stay together in the middle of what is left.
             Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                HeroBox(v, p, night, pressed, Modifier.weight(1f, fill = false).fillMaxWidth())
+                HeroBox(v, p, night, pressed, nowMs, taps, Modifier.weight(1f, fill = false).fillMaxWidth())
                 // The plan's rows and, from Sending on, the result's line share this place, so when the plan's rows leave
                 // the value moves once, after they have faded.
                 Box(contentAlignment = Alignment.TopCenter) {
@@ -260,21 +287,53 @@ private fun Portrait(v: BedsideView, plan: PlanRowsState, nowMs: Long, zone: Zon
                             YesBlock(shown, p, night, pressed == Press.YES_PILL)
                         }
                     }
-                    if (v.reserve.resultLine) ResultLine(v, p, night)
+                    // D6: under a failure, 'Phir se' and then the remote line. In the demo, "Simulated result" right under
+                    // them, its line kept from Sending on and outside every animation (S7-4).
+                    if (v.reserve.resultLine) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        ResultLine(v, p, night, wMm) { s ->
+                            RetryIn(s.retry, p, night, taps.onRetry)
+                            Hint(s, p)
+                        }
+                        if (LocalDemo.current) DemoResultLine(demoLabel, p)
+                    }
                 }
-                // The setup screen's line; the button's line is part of the centre, and the yes wait's is in its block.
-                if (v.hero !is Hero.Mic && !v.reserve.yes && !v.reserve.resultLine) Caption(v, p)
+                // The setup screen's line, and power-back's with its stop line (D10); the button's line is part of the
+                // centre, and the yes wait's is in its block.
+                if (v.hero !is Hero.Mic && !v.reserve.yes && !v.reserve.resultLine) {
+                    Caption(v, p)
+                    Hint(v, p)
+                }
             }
         }
     }
 
 @Composable
-private fun Landscape(v: BedsideView, plan: PlanRowsState, nowMs: Long, zone: ZoneId, p: BedsidePalette, night: Boolean, pressed: Press, wMm: Float, hMm: Float) {
+private fun Landscape(
+    v: BedsideView, plan: PlanRowsState, nowMs: Long, zone: ZoneId, p: BedsidePalette, night: Boolean, pressed: Press, wMm: Float, hMm: Float,
+    taps: DockTaps,
+) {
     val centred = Modifier.fillMaxHeight()
     if (v.clock == ClockSize.LARGE && v.hero == Hero.None) {
         // Night idle: the clock alone, centred across the whole width.
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             ClockBlock(v, nowMs, zone, p, BedsideSizes.idleClockMm(v, wMm, hMm, BedsideSizes.CLOCK_MAX_LANDSCAPE_MM, null), wMm)
+        }
+        return
+    }
+    if (v.hero is Hero.Pick) {
+        // D5: the pictures need the whole width. The small clock and the words go in a row above them, so the
+        // pictures start below the top corners, where a 3 s hold opens Settings (O2).
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                Modifier.height(mm(BedsideSizes.pickTopRowMm())),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(mm(2 * GAP_MM)),
+            ) {
+                Clock(nowMs, zone, SMALL_CLOCK_MM, p.muted)
+                v.caption?.let { Words(it, CAPTION_MM, p.text) }
+            }
+            Spacer(Modifier.height(mm(GAP_MM)))
+            HeroBox(v, p, night, pressed, nowMs, taps, Modifier.weight(1f).fillMaxWidth())
         }
         return
     }
@@ -305,19 +364,26 @@ private fun Landscape(v: BedsideView, plan: PlanRowsState, nowMs: Long, zone: Zo
                                 }
                             }
                         }
-                        if (v.reserve.resultLine) ResultLine(v, p, night)
+                        // D6: the remote line under the fault line; 'Phir se' goes under the device on the right.
+                        if (v.reserve.resultLine) ResultLine(v, p, night, colW) { s -> Hint(s, p) }
                     }
-                    if (wordsLeft && !v.reserve.resultLine) Caption(v, p)
+                    if (wordsLeft && !v.reserve.resultLine) {
+                        Caption(v, p)
+                        Hint(v, p)
+                    }
                 }
             }
             Column(centred.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 val mic = v.hero as? Hero.Mic
                 if (v.clock == ClockSize.LARGE && mic != null) {
-                    val disc = BedsideSizes.discMm(mic.state, colW, hMm - 3f - BedsideSizes.captionHeightMm())
+                    val disc = BedsideSizes.sideDiscMm(mic.state, colW, hMm, tile = v.bedtime)
                     MicDisc(mic.state, p, night, disc, pressed == Press.DISC)
                     Caption(v, p)
+                    // D11: on its side by day the bedtime tile goes under the button's words.
+                    BedtimeTileIn(v.bedtime, p, taps.onBedtime, BedsideSizes.TILE_ABOVE_MM)
                 } else {
-                    HeroBox(v, p, night, pressed, Modifier.weight(1f, fill = false).fillMaxWidth())
+                    HeroBox(v, p, night, pressed, nowMs, taps, Modifier.weight(1f, fill = false).fillMaxWidth())
+                    RetryIn(v.retry, p, night, taps.onRetry)
                 }
             }
         }
@@ -410,7 +476,7 @@ private fun HintIn(v: BedsideView, p: BedsidePalette, modifier: Modifier = Modif
  * only once its tick has drawn, and by day with a small settle from 94% (P1-07). At night they only fade.
  */
 @Composable
-private fun ResultLine(v: BedsideView, p: BedsidePalette, night: Boolean) =
+private fun ResultLine(v: BedsideView, p: BedsidePalette, night: Boolean, wMm: Float, under: @Composable (BedsideView) -> Unit = {}) =
     Box(Modifier.heightIn(min = mm(BedsideSizes.resultLineMm())), contentAlignment = Alignment.TopCenter) {
         val demo = LocalDemo.current
         AnimatedContent(
@@ -435,18 +501,68 @@ private fun ResultLine(v: BedsideView, p: BedsidePalette, night: Boolean) =
         ) { s ->
             // A column, so the gap above the words keeps its place inside the line kept for them.
             Column(Modifier.goneOnLeaving(this) { leavesAtOnce(s, demo) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                Caption(s, p)
+                Caption(s, p, wMm)
+                under(s)
             }
         }
     }
 
+/** The large clock, the weekday and the chips; [under]: what goes below them (upright, the bedtime tile, D11). */
 @Composable
-private fun ClockBlock(v: BedsideView, nowMs: Long, zone: ZoneId, p: BedsidePalette, clockMm: Float, wMm: Float) {
+private fun ClockBlock(v: BedsideView, nowMs: Long, zone: ZoneId, p: BedsidePalette, clockMm: Float, wMm: Float, under: @Composable () -> Unit = {}) {
     Clock(nowMs, zone, clockMm, p.text)
     if (v.weekday) Words(dateText(nowMs, zone), WEEKDAY_MM, p.muted)
     if (v.chips.isNotEmpty()) {
         Spacer(Modifier.height(mm(GAP_MM)))
         Chips(v.chips, p, Modifier.width(mm(wMm)))
+    }
+    under()
+}
+
+/**
+ * D11: the bedtime tile, [gapMm] below what is above it. It fades in once as it arrives (20:00, or switched on) and out
+ * as it goes (22:00, when the night clock takes over); at once with animations off or when the same idle dock is
+ * built again (turned on its side).
+ */
+@Composable
+private fun BedtimeTileIn(shown: Boolean, p: BedsidePalette, onTap: (() -> Unit)?, gapMm: Float) {
+    // Asked only while shown, so a dock without the tile never uses up its first appearance.
+    val finished = shown && startsFinished(LocalAnimationsOn.current, !LocalFirstTime.current(BEDTIME_SLOT))
+    val st = remember { MutableTransitionState(finished) }
+    st.targetState = shown
+    AnimatedVisibility(st, enter = PakkaMotion.reveal(), exit = PakkaMotion.conceal(), label = "bedtime") {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(mm(gapMm)))
+            BedtimeTile(p, onTap)
+        }
+    }
+}
+
+private const val BEDTIME_SLOT = "bedtime"
+
+/**
+ * D11: "Sone ka time": a pill with an amber border, the moon and the words. It takes its own tap ([onTap]), which goes
+ * through the tap gate and starts the bedtime plan's read-back; nothing is sent without the yes. Under the finger it
+ * dips with the press token (P2-10), the only movement. TalkBack reads "Sone ka time, button".
+ */
+@Composable
+private fun BedtimeTile(p: BedsidePalette, onTap: (() -> Unit)?) {
+    val src = remember { MutableInteractionSource() }
+    val pressed = src.collectIsPressedAsState()
+    val dip = animateFloatAsState(if (pressed.value) 0.96f else 1f, PakkaMotion.press(), label = "press")
+    val pill = RoundedCornerShape(percent = 50)
+    Row(
+        Modifier
+            .graphicsLayer { scaleX = dip.value; scaleY = dip.value }
+            .then(if (onTap == null) Modifier else Modifier.clickable(src, indication = null, role = Role.Button, onClick = onTap))
+            .semantics(mergeDescendants = true) {}
+            .border(mm(0.5f), p.accent, pill)
+            .padding(horizontal = mm(BedsideSizes.TILE_PAD_X_MM), vertical = mm(BedsideSizes.TILE_PAD_Y_MM)),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(mm(BedsideSizes.TILE_GAP_MM)),
+    ) {
+        Canvas(Modifier.size(mm(BedsideSizes.TILE_ICON_MM))) { drawMoon(p.accent) }
+        BasicText(BedsideCopy.BEDTIME, style = mmText(BedsideSizes.TILE_TEXT_MM, p.text), maxLines = 1, softWrap = false)
     }
 }
 
@@ -459,7 +575,7 @@ private fun Clock(nowMs: Long, zone: ZoneId, sizeMm: Float, color: Color) = BigT
  * result changes, so the 26 read back is the 26 sent.
  */
 @Composable
-private fun HeroBox(v: BedsideView, p: BedsidePalette, night: Boolean, pressed: Press, modifier: Modifier) =
+private fun HeroBox(v: BedsideView, p: BedsidePalette, night: Boolean, pressed: Press, nowMs: Long, taps: DockTaps, modifier: Modifier) =
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val oneMm = mm(1f)
         val wMm = maxWidth / oneMm
@@ -489,6 +605,8 @@ private fun HeroBox(v: BedsideView, p: BedsidePalette, night: Boolean, pressed: 
                     }
                     is Hero.Value -> ValueBlock(hero, s.tone, s.reserve.mark, p, night, entering, w, h)
                     is Hero.Qr -> QrCode(hero.text, minOf(w * 0.7f, 50f, h))
+                    is Hero.Countdown -> CountdownRing(hero, nowMs, p, BedsideSizes.discMm(MicState.LISTENING, w, h))
+                    is Hero.Pick -> PickTiles(hero, p, w, h, taps.onPick)
                     Hero.None -> Unit
                 }
             }
@@ -516,13 +634,37 @@ private fun WordsLine(v: BedsideView, p: BedsidePalette, wMm: Float) =
         }
     }
 
-/** The one line under the centre. Idle words are quiet; every other line is in its tone's colour (UI-UX §6, D-32). */
+/**
+ * The one line under the centre. Idle words are quiet; every other line is in its tone's colour (UI-UX §6, D-32).
+ * [wMm]: the width of a result's line, so a beep's or a send's words are sized to it (S7-7); "Pakka" stays the
+ * largest, and the failed screen's words keep the caption size (its cross, colour and missing number tell it apart).
+ */
 @Composable
-private fun Caption(v: BedsideView, p: BedsidePalette) {
+private fun Caption(v: BedsideView, p: BedsidePalette, wMm: Float? = null) {
     val text = v.caption ?: return
     Spacer(Modifier.height(mm(CAPTION_GAP_MM)))
     val color = if (v.clock == ClockSize.LARGE) p.muted else toneColor(v.tone, p)
-    Words(text, if (v.tone == Tone.SUCCESS) BedsideSizes.PAKKA_MM else CAPTION_MM, color)
+    val size = when {
+        v.tone == Tone.SUCCESS -> BedsideSizes.PAKKA_MM
+        v.tone == Tone.RESULT && wMm != null -> BedsideSizes.resultWordsMm(text, wMm)
+        else -> CAPTION_MM
+    }
+    Words(text, size, color)
+}
+
+/** Upright in the demo: "Simulated result" in the text colour under a result's words; an empty line at Sending. */
+@Composable
+private fun DemoResultLine(label: String?, p: BedsidePalette) =
+    Box(Modifier.height(mm(BedsideSizes.demoResultLineMm())), contentAlignment = Alignment.BottomCenter) {
+        if (label != null) Words(label, CAPTION_MM, p.text)
+    }
+
+/** One more line under the centre's words, in the text colour: what the parent can do now (D6, D10). */
+@Composable
+private fun Hint(v: BedsideView, p: BedsidePalette) {
+    val text = v.hint ?: return
+    Spacer(Modifier.height(mm(BedsideSizes.HINT_GAP_MM)))
+    Words(text, CAPTION_MM, p.text)
 }
 
 /**
@@ -602,6 +744,92 @@ private fun MovingRing(listening: Boolean, p: BedsidePalette, night: Boolean, mo
                 drawArc(p.line, 0f, 360f, false, at, arc, style = Stroke(w))
                 drawArc(p.accent, turn.value, 90f, false, at, arc, style = Stroke(w, cap = StrokeCap.Round))
             }
+        }
+    }
+}
+
+/**
+ * D10: the power-back countdown. A still ring: its amber arc, from 12 o'clock, is the time left until the AC is sent
+ * its setting again ([countdownLeft]), and it steps once a second with the screen's clock, never by an animation, so it
+ * reads the same with animations off. Inside, the AC and the setting it will get. Amber, never green: nothing has run.
+ */
+@Composable
+private fun CountdownRing(h: Hero.Countdown, nowMs: Long, p: BedsidePalette, sizeMm: Float) {
+    val left = countdownLeft(nowMs, h.fromMs, h.untilMs)
+    val value = "${h.value}°"
+    Box(
+        Modifier.size(mm(sizeMm)).clearAndSetSemantics { contentDescription = BedsideCopy.deviceName(h.device) + " " + h.value + " degree" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(mm(sizeMm))) {
+            ring { w, at, arc ->
+                drawArc(p.line, 0f, 360f, false, at, arc, style = Stroke(w))
+                if (left > 0f) drawArc(p.accent, -90f, 360f * left, false, at, arc, style = Stroke(w, cap = StrokeCap.Round))
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Canvas(Modifier.size(mm(sizeMm * 0.3f))) { drawDevice(h.device, p.text) }
+            BigText(value, sizeMm * 0.3f, { p.text }, FontWeight.SemiBold)
+        }
+    }
+}
+
+/**
+ * D5: the devices set up as big pictures, a column upright and a row on its side, each with its name. Each takes its
+ * own tap ([onPick]), so a tap on a picture never reaches the talk area under it; a tap between them does, and listens
+ * again. Upright the column keeps a gap at its top, below the clock and the top corners' settings hold (O2).
+ */
+@Composable
+private fun PickTiles(h: Hero.Pick, p: BedsidePalette, wMm: Float, hMm: Float, onPick: ((Pick) -> Unit)?) {
+    val portrait = hMm >= wMm
+    val n = h.choices.size
+    val (tw, th) = BedsideSizes.pickTileMm(n, wMm, if (portrait) hMm - GAP_MM else hMm, portrait)
+    val gap = Arrangement.spacedBy(mm(GAP_MM), Alignment.CenterHorizontally)
+    if (portrait) {
+        Column(Modifier.padding(top = mm(GAP_MM)), verticalArrangement = Arrangement.spacedBy(mm(GAP_MM))) {
+            h.choices.forEachIndexed { i, c -> key(c) { PickTile(c, i, p, tw, th, onPick) } }
+        }
+    } else {
+        Row(horizontalArrangement = gap) {
+            h.choices.forEachIndexed { i, c -> key(c) { PickTile(c, i, p, tw, th, onPick) } }
+        }
+    }
+}
+
+/**
+ * One picture: a thin rounded border, the device in amber and its name. P2-10: the pictures come in one after another
+ * on the stagger token ([staggerDelay]), a fade with no bounce, and at once with animations off or when the same
+ * pictures are built again (turned on its side). Under the finger a picture dips a little, as the "Haan" pill does
+ * (P1-08). TalkBack reads its name, then "button".
+ */
+@Composable
+private fun PickTile(c: Pick, i: Int, p: BedsidePalette, wMm: Float, hMm: Float, onPick: ((Pick) -> Unit)?) {
+    val name = BedsideCopy.pickName(c)
+    val finished = startsFinished(LocalAnimationsOn.current, !LocalFirstTime.current(c))
+    val st = remember { MutableTransitionState(finished) }.apply { targetState = true }
+    AnimatedVisibility(st, enter = PakkaMotion.reveal(staggerDelay(i)), exit = ExitTransition.None, label = "pick") {
+        val src = remember { MutableInteractionSource() }
+        val pressed = src.collectIsPressedAsState()
+        val dip = animateFloatAsState(if (pressed.value) 0.96f else 1f, PakkaMotion.press(), label = "press")
+        Column(
+            Modifier
+                .size(mm(wMm), mm(hMm))
+                .graphicsLayer { scaleX = dip.value; scaleY = dip.value }
+                .then(if (onPick == null) Modifier else Modifier.clickable(src, indication = null, role = Role.Button) { onPick(c) })
+                .semantics { contentDescription = name }
+                .border(mm(0.4f), p.line, RoundedCornerShape(mm(3f))),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Canvas(Modifier.size(mm(BedsideSizes.pickGlyphMm(wMm, hMm))).clearAndSetSemantics {}) { drawDevice(pickGlyph(c), p.accent) }
+            Spacer(Modifier.height(mm(1f)))
+            BasicText(
+                name,
+                Modifier.clearAndSetSemantics {},
+                style = mmText(BedsideSizes.pickLabelMm(hMm), p.text).copy(textAlign = TextAlign.Center),
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }
@@ -705,6 +933,49 @@ private fun YesPill(p: BedsidePalette, pressed: Boolean, modifier: Modifier = Mo
 }
 
 /**
+ * D6 with P2-10: the 'Phir se' pill, a [GAP_MM] below what is above it. It fades in once the cross has drawn
+ * ([retryDelay]), or whole at once when the same screen is built again or animations are off; it never pulses.
+ */
+@Composable
+private fun RetryIn(shown: Boolean, p: BedsidePalette, night: Boolean, onRetry: (() -> Unit)?) {
+    // Asked only while shown, so a screen without the pill never uses up its first appearance.
+    val finished = shown && startsFinished(LocalAnimationsOn.current, !LocalFirstTime.current(RETRY_SLOT))
+    val st = remember { MutableTransitionState(finished) }
+    st.targetState = shown
+    AnimatedVisibility(st, enter = PakkaMotion.reveal(retryDelay(night)), exit = PakkaMotion.conceal(), label = "retry") {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(mm(GAP_MM)))
+            RetryPill(p, onRetry)
+        }
+    }
+}
+
+private const val RETRY_SLOT = "retry"
+
+/**
+ * D6: an amber pill with a circular arrow and 'Phir se', a request, never green and never a tick. It takes its own tap
+ * ([onRetry]); TalkBack reads "Phir se, button". Under the finger it dips a little, as the "Haan" pill does (P1-08).
+ */
+@Composable
+private fun RetryPill(p: BedsidePalette, onRetry: (() -> Unit)?) {
+    val src = remember { MutableInteractionSource() }
+    val pressed = src.collectIsPressedAsState()
+    val dip = animateFloatAsState(if (pressed.value) 0.96f else 1f, PakkaMotion.press(), label = "press")
+    Row(
+        Modifier
+            .graphicsLayer { scaleX = dip.value; scaleY = dip.value }
+            .then(if (onRetry == null) Modifier else Modifier.clickable(src, indication = null, role = Role.Button, onClick = onRetry))
+            .background(p.accent, RoundedCornerShape(percent = 50))
+            .padding(horizontal = mm(BedsideSizes.RETRY_PAD_X_MM), vertical = mm(BedsideSizes.RETRY_PAD_Y_MM)),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(mm(BedsideSizes.RETRY_GAP_MM)),
+    ) {
+        Canvas(Modifier.size(mm(BedsideSizes.RETRY_GLYPH_MM))) { drawState(StateGlyph.RETRY, p.onAccent) }
+        BasicText(BedsideCopy.AGAIN, style = mmText(BedsideSizes.RETRY_TEXT_MM, p.onAccent, FontWeight.SemiBold), maxLines = 1, softWrap = false)
+    }
+}
+
+/**
  * [stagger]: the read-back's chips arrive one after another in reading order (P1-09), each keyed so the stagger never
  * replays when the read-back becomes the yes wait. By day they also rise 1 mm; at night they only fade.
  */
@@ -779,9 +1050,9 @@ private fun ChipView(c: Chip, p: BedsidePalette) {
 }
 
 /**
- * What one action used, as one quiet line at the bottom: mic seconds, frames read then deleted, network sends. About
- * 10 s after the result it fades out (D12) but keeps its room, so the value above never moves. The 10 s is the
- * runner's clock; only the fade is an animation.
+ * What one action used, as one quiet line at the bottom ([receiptItems]): mic seconds, photos read then deleted, sends
+ * over the internet. About 10 s after the result it fades out (D12) but keeps its room, so the value above never
+ * moves. The 10 s is the runner's clock; only the fade is an animation.
  */
 @Composable
 private fun ReceiptFooter(r: ReceiptView, color: Color) {
@@ -798,15 +1069,18 @@ private fun ReceiptFooter(r: ReceiptView, color: Color) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(mm(1.5f)),
     ) {
-        Canvas(Modifier.size(icon)) { micIcon(color) }
-        BasicText("${r.micSeconds} s", style = style)
-        Spacer(Modifier.width(mm(2f)))
-        Canvas(Modifier.size(icon)) { cameraIcon(color) }
-        BasicText("${r.frames}", style = style)
-        Canvas(Modifier.size(icon)) { binIcon(color) }
-        Spacer(Modifier.width(mm(2f)))
-        Canvas(Modifier.size(icon)) { sendIcon(color, crossed = r.networkSends == 0) }
-        if (r.networkSends > 0) BasicText("${r.networkSends}", style = style)
+        for (item in receiptItems(r)) {
+            if (item.kind == ReceiptItem.Kind.CAMERA || item.kind == ReceiptItem.Kind.CLOUD) Spacer(Modifier.width(mm(2f)))
+            Canvas(Modifier.size(icon)) {
+                when (item.kind) {
+                    ReceiptItem.Kind.MIC -> micIcon(color)
+                    ReceiptItem.Kind.CAMERA -> cameraIcon(color)
+                    ReceiptItem.Kind.BIN -> binIcon(color)
+                    ReceiptItem.Kind.CLOUD -> cloudIcon(color)
+                }
+            }
+            item.text?.let { BasicText(it, style = style) }
+        }
     }
 }
 
@@ -832,13 +1106,13 @@ internal fun demoPillLabel(ac: AcState, unplugged: Boolean, resultLabel: String?
 
 /**
  * Demo mode (D-19): one small pill, never hidden, with the virtual AC's own display, so nothing passes as real. Never
- * faded or delayed; the virtual AC's digits change at once, like a real display. [keepLine]: upright, the line for
- * "Simulated result" is kept from Sending on, so the label arrives with the result without moving anything (P1-05).
+ * faded or delayed; the virtual AC's digits change at once, like a real display. On its side the result's label
+ * "Simulated result" joins the pill's line; upright it goes under the result's words ([DemoResultLine], S7-4).
  * [unplugged]: the virtual AC was unplugged from the debug overlay, so the pill says "unplugged" in place of its
  * display, and anyone looking at the dock can see the failure is staged.
  */
 @Composable
-private fun DemoPill(ac: AcState, unplugged: Boolean, resultLabel: String?, p: BedsidePalette, inline: Boolean, keepLine: Boolean) {
+private fun DemoPill(ac: AcState, unplugged: Boolean, resultLabel: String?, p: BedsidePalette, inline: Boolean) {
     val label = demoPillLabel(ac, unplugged, resultLabel)
     Column(Modifier.padding(bottom = mm(2f)).clearAndSetSemantics { contentDescription = label }, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
@@ -858,10 +1132,6 @@ private fun DemoPill(ac: AcState, unplugged: Boolean, resultLabel: String?, p: B
             }
             // On its side the label joins the pill's one line, so the result keeps its height.
             if (inline && resultLabel != null) BasicText(resultLabel, style = mmText(textMm, p.muted))
-        }
-        if (!inline) {
-            if (resultLabel != null) Words(resultLabel, BedsideSizes.DEMO_LINE_MM, p.muted)
-            else if (keepLine) Spacer(Modifier.height(mm(BedsideSizes.DEMO_LINE_MM * BedsideSizes.LINE)))
         }
     }
 }

@@ -35,4 +35,30 @@ class DockViewModelTest {
         route(TapAction.IGNORE)
         assertEquals(1, presses, "only a new press can cancel the restore's announce")
     }
+
+    /** D6: 'Phir se' is a new request, so like a listen it also reaches power-cut recovery. */
+    @Test
+    fun phirSeIsANewRequestAndAPress() {
+        var presses = 0
+        val submitted = mutableListOf<ActionRequest>()
+        val taps = mutableListOf<TapAction>()
+        val route = TapRoute(submit = { submitted += it }, tap = { taps += it; true }, onPress = { presses++ })
+        route(TapAction.RETRY)
+        assertEquals(listOf<ActionRequest>(ActionRequest.Retry), submitted)
+        assertEquals(1, presses)
+        assertEquals(emptyList(), taps)
+    }
+
+    /** D10: in the power-back window a press only stops the restore: nothing is submitted, so no listen starts. */
+    @Test
+    fun aCancelReachesPowerCutRecoveryAndStartsNothing() {
+        var presses = 0
+        val submitted = mutableListOf<ActionRequest>()
+        val taps = mutableListOf<TapAction>()
+        val route = TapRoute(submit = { submitted += it }, tap = { taps += it; true }, onPress = { presses++ })
+        route(TapAction.CANCEL)
+        assertEquals(1, presses)
+        assertEquals(emptyList(), submitted)
+        assertEquals(emptyList(), taps)
+    }
 }

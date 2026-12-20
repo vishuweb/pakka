@@ -218,6 +218,34 @@ class DockMotionTest {
         for (g in StateGlyph.entries) for (night in listOf(false, true)) assertTrue(markMs(g, night) in 100..700, "$g")
     }
 
+    /**
+     * P2-10, D6: 'Phir se' fades in once the cross has drawn, even when the cross came in a new centre, and well within
+     * a second. It is a request, so it never pulses and the result's tone stays the fault's.
+     */
+    @Test
+    fun phirSeArrivesOnceTheCrossHasDrawn() {
+        for (night in listOf(false, true)) {
+            assertTrue(retryDelay(night) >= PakkaMotion.GAP_MS + markMs(StateGlyph.CROSS, night), "night $night")
+            assertTrue(retryDelay(night) + PakkaMotion.REVEAL_MS <= 1_000, "night $night")
+            assertEquals(Tone.FAULT, b(DockUiState.Failed(DeviceGlyph.AC), night).tone)
+        }
+    }
+
+    /**
+     * P2-10, D10: the countdown ring is still, stepped once a second by the screen's clock, and only while the power-back
+     * state is up; every other screen, idle included, wakes once a minute.
+     */
+    @Test
+    fun onlyThePowerBackCountdownTicksEverySecond() {
+        assertEquals(1_000L, clockTickMs(DockUiState.PowerBack(24, 0L, 30_000L)))
+        for ((name, s, _) in GalleryStates.all) {
+            if (s !is DockUiState.PowerBack) assertEquals(60_000L, clockTickMs(s), name)
+        }
+        val v = b(DockUiState.PowerBack(24, 0L, 30_000L))
+        assertNotEquals(heroKey(b(DockUiState.IdleDay(24))), heroKey(v))
+        assertEquals(Press.NONE, pressTarget(DockUiState.PowerBack(24, 0L, 30_000L)), "a press stops it, so nothing dips as if to start")
+    }
+
     @Test
     fun theReadBackChipsArriveInTurnAndAllWithinAboutThreeQuartersOfASecond() {
         assertEquals(200, staggerDelay(0))
@@ -231,7 +259,7 @@ class DockMotionTest {
 
     @Test
     fun aResultGlyphShowsExactlyWhenTheDemoSaysSimulatedResult() {
-        for ((name, s, night) in GalleryStates.all) {
+        for ((name, s, night) in GalleryStates.all + GalleryStates.demo) {
             for (n in listOf(night, !night)) {
                 assertEquals(DemoMode.resultLabel(s) != null, showsResult(b(s, n)), "$name, night $n")
             }

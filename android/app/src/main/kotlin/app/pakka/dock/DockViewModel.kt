@@ -3,6 +3,7 @@ package app.pakka.dock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pakka.core.input.DockPhase
+import app.pakka.core.input.Pick
 import app.pakka.core.input.TapAction
 import app.pakka.ui.dock.DockUiState
 import app.pakka.ui.dock.ReceiptView
@@ -24,6 +25,13 @@ class TapRoute(
                 onPress()   // power-cut recovery: a press during its announce cancels the restore (FR-PWR-4)
                 submit(ActionRequest.Tap)
             }
+            // D6: 'Phir se' is a new request too, so like a listen it also reaches power-cut recovery.
+            TapAction.RETRY -> {
+                onPress()
+                submit(ActionRequest.Retry)
+            }
+            // D10: in the power-back window a press only stops the restore; nothing is submitted, so no listen starts.
+            TapAction.CANCEL -> onPress()
             TapAction.YES, TapAction.END_SPEECH -> tap(a)
             TapAction.IGNORE -> Unit
         }
@@ -48,4 +56,10 @@ class DockViewModel(
     private val route = TapRoute(runner::submit, runner.taps::tryEmit, onPress)
 
     fun onTapAction(a: TapAction) = route(a)
+
+    /** D5: a picture tapped, already through the tap gate. */
+    fun onPick(p: Pick) = runner.pick(p)
+
+    /** D11: the bedtime tile tapped at idle, already through the tap gate: the bedtime plan's read-back, then the yes. */
+    fun onBedtime() = runner.submit(ActionRequest.Bedtime)
 }

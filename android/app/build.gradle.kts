@@ -9,6 +9,17 @@ plugins {
 val releaseKey = listOf("pakka.keystore", "pakka.keystore.password", "pakka.key.alias", "pakka.key.password")
     .associateWith { providers.gradleProperty(it).orNull }
 
+/**
+ * A1: a Gradle property as a Java string literal for BuildConfig, empty when it isn't set. The alert server's address
+ * and the Telegram bot's name come only from ~/.gradle/gradle.properties (pakka.relay.url, pakka.relay.bot), never
+ * from the repo; a clean clone builds with both empty, and the address can then be set under Developer.
+ */
+fun quotedProp(p: String): String {
+    val v = providers.gradleProperty(p).orNull.orEmpty().trim()
+    require('"' !in v && '\\' !in v) { "$p: no quotes or backslashes" }
+    return "\"$v\""
+}
+
 android {
     namespace = "app.pakka"
     // Compose 1.13.1 needs API 37.1 or later (plan said 37).
@@ -23,7 +34,14 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         ndk { abiFilters += "arm64-v8a" }
+        // A1: the hosted alert server and its bot, prefilled so alerts need only Register (D-34). The eval build inherits them.
+        buildConfigField("String", "RELAY_URL", quotedProp("pakka.relay.url"))
+        buildConfigField("String", "RELAY_BOT", quotedProp("pakka.relay.bot"))
     }
+
+    // O1: BuildConfig.BUILD_TYPE hides the Developer screen in release builds until it is unlocked; VERSION_NAME is
+    // shown in Settings.
+    buildFeatures { buildConfig = true }
 
     signingConfigs {
         if (releaseKey.values.all { !it.isNullOrBlank() }) {

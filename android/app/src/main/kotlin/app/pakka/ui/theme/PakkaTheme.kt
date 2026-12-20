@@ -1,75 +1,95 @@
 package app.pakka.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 
 /*
- * Material 3 (Material You) for the setup and settings screens; the parent's dock keeps its own palette ([BedsidePalette]).
- * On Android 12+ the colours come from the wallpaper (dynamic colour); before that, or if it is turned off,
- * a Google-blue scheme. Light or dark follows the phone. Type and shapes are the Material 3 defaults.
+ * Material 3 colours from Pakka amber for the setup and settings screens; light or dark follows the phone. Type is
+ * [PakkaTypography] (the Material 3 roles in Mukta), motion is Material's standard scheme. The parent's dock keeps its
+ * own palette ([BedsidePalette]).
+ *
+ * The schemes are Material's classic core palettes from the seed #FFB21E (HCT hue 76.9, chroma 57.3, tone 78):
+ * primary at the seed's own chroma, secondary 16, tertiary hue + 60 at chroma 24, neutral 6, neutral variant 8, with
+ * the standard M3 role tones. Error is Material's standard red. Every role is set, so nothing falls back to the
+ * baseline purple. Light mode's main button is a deep golden brown with white text: amber itself can't carry white
+ * text, and as text on cream it reads at only 1.7:1.
  */
 
-/** Fallback light scheme: Google's blue baseline. */
+/** The seed: the dock's button amber (UI-UX day.amber), so setup and the dock share one accent. */
+val PakkaAmber = Color(0xFFFFB21E)
+
 val PakkaLight = lightColorScheme(
-    primary = Color(0xFF0B57D0), onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD3E3FD), onPrimaryContainer = Color(0xFF041E49),
-    secondary = Color(0xFF00639B), onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFC2E7FF), onSecondaryContainer = Color(0xFF001D35),
-    tertiary = Color(0xFF146C2E), onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFC4EED0), onTertiaryContainer = Color(0xFF072711),
+    primary = Color(0xFF805600), onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFFFDDB0), onPrimaryContainer = Color(0xFF281800),
+    inversePrimary = Color(0xFFFFBA44),
+    secondary = Color(0xFF6F5B40), onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFF9DEBB), onSecondaryContainer = Color(0xFF261904),
+    tertiary = Color(0xFF506441), onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFD2EABD), onTertiaryContainer = Color(0xFF0E2004),
+    background = Color(0xFFFFF8F3), onBackground = Color(0xFF201B13),
+    surface = Color(0xFFFFF8F3), onSurface = Color(0xFF201B13),
+    surfaceVariant = Color(0xFFEFE0CF), onSurfaceVariant = Color(0xFF4F4539),
+    surfaceTint = Color(0xFF805600),
+    inverseSurface = Color(0xFF362F27), inverseOnSurface = Color(0xFFFBEFE2),
     error = Color(0xFFB3261E), onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFF9DEDC), onErrorContainer = Color(0xFF410E0B),
-    background = Color(0xFFFFFFFF), onBackground = Color(0xFF1F1F1F),
-    surface = Color(0xFFFFFFFF), onSurface = Color(0xFF1F1F1F),
-    surfaceVariant = Color(0xFFE1E3E1), onSurfaceVariant = Color(0xFF444746),
-    surfaceTint = Color(0xFF0B57D0),
-    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF8FAFD),
-    surfaceContainer = Color(0xFFF0F4F9), surfaceContainerHigh = Color(0xFFE9EEF6),
-    surfaceContainerHighest = Color(0xFFDDE3EA),
-    outline = Color(0xFF747775), outlineVariant = Color(0xFFC4C7C5),
-    inverseSurface = Color(0xFF303030), inverseOnSurface = Color(0xFFF2F2F2), inversePrimary = Color(0xFFA8C7FA),
+    outline = Color(0xFF817567), outlineVariant = Color(0xFFD2C4B4), scrim = Color(0xFF000000),
+    surfaceBright = Color(0xFFFFF8F3), surfaceDim = Color(0xFFE4D8CC),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFEF2E5),
+    surfaceContainer = Color(0xFFF8ECDF), surfaceContainerHigh = Color(0xFFF2E6DA),
+    surfaceContainerHighest = Color(0xFFEDE1D4),
+    primaryFixed = Color(0xFFFFDDB0), primaryFixedDim = Color(0xFFFFBA44),
+    onPrimaryFixed = Color(0xFF281800), onPrimaryFixedVariant = Color(0xFF614000),
+    secondaryFixed = Color(0xFFF9DEBB), secondaryFixedDim = Color(0xFFDCC3A1),
+    onSecondaryFixed = Color(0xFF261904), onSecondaryFixedVariant = Color(0xFF55442A),
+    tertiaryFixed = Color(0xFFD2EABD), tertiaryFixedDim = Color(0xFFB6CEA3),
+    onTertiaryFixed = Color(0xFF0E2004), onTertiaryFixedVariant = Color(0xFF394C2B),
 )
 
-/** Fallback dark scheme, the same hues for a dark room. */
 val PakkaDark = darkColorScheme(
-    primary = Color(0xFFA8C7FA), onPrimary = Color(0xFF062E6F),
-    primaryContainer = Color(0xFF0842A0), onPrimaryContainer = Color(0xFFD3E3FD),
-    secondary = Color(0xFF7FCFFF), onSecondary = Color(0xFF003355),
-    secondaryContainer = Color(0xFF004A77), onSecondaryContainer = Color(0xFFC2E7FF),
-    tertiary = Color(0xFF6DD58C), onTertiary = Color(0xFF0A3818),
-    tertiaryContainer = Color(0xFF0F5223), onTertiaryContainer = Color(0xFFC4EED0),
+    primary = Color(0xFFFFBA44), onPrimary = Color(0xFF442C00),
+    primaryContainer = Color(0xFF614000), onPrimaryContainer = Color(0xFFFFDDB0),
+    inversePrimary = Color(0xFF805600),
+    secondary = Color(0xFFDCC3A1), onSecondary = Color(0xFF3D2E16),
+    secondaryContainer = Color(0xFF55442A), onSecondaryContainer = Color(0xFFF9DEBB),
+    tertiary = Color(0xFFB6CEA3), onTertiary = Color(0xFF233517),
+    tertiaryContainer = Color(0xFF394C2B), onTertiaryContainer = Color(0xFFD2EABD),
+    background = Color(0xFF18130B), onBackground = Color(0xFFEDE1D4),
+    surface = Color(0xFF18130B), onSurface = Color(0xFFEDE1D4),
+    surfaceVariant = Color(0xFF4F4539), onSurfaceVariant = Color(0xFFD2C4B4),
+    surfaceTint = Color(0xFFFFBA44),
+    inverseSurface = Color(0xFFEDE1D4), inverseOnSurface = Color(0xFF362F27),
     error = Color(0xFFF2B8B5), onError = Color(0xFF601410),
     errorContainer = Color(0xFF8C1D18), onErrorContainer = Color(0xFFF9DEDC),
-    background = Color(0xFF131314), onBackground = Color(0xFFE3E3E3),
-    surface = Color(0xFF131314), onSurface = Color(0xFFE3E3E3),
-    surfaceVariant = Color(0xFF444746), onSurfaceVariant = Color(0xFFC4C7C5),
-    surfaceTint = Color(0xFFA8C7FA),
-    surfaceContainerLowest = Color(0xFF0E0E0E), surfaceContainerLow = Color(0xFF1B1B1B),
-    surfaceContainer = Color(0xFF1E1F20), surfaceContainerHigh = Color(0xFF282A2C),
-    surfaceContainerHighest = Color(0xFF333537),
-    outline = Color(0xFF8E918F), outlineVariant = Color(0xFF444746),
-    inverseSurface = Color(0xFFE3E3E3), inverseOnSurface = Color(0xFF303030), inversePrimary = Color(0xFF0B57D0),
+    outline = Color(0xFF9B8F80), outlineVariant = Color(0xFF4F4539), scrim = Color(0xFF000000),
+    surfaceBright = Color(0xFF3F382F), surfaceDim = Color(0xFF18130B),
+    surfaceContainerLowest = Color(0xFF120D07), surfaceContainerLow = Color(0xFF201B13),
+    surfaceContainer = Color(0xFF241F17), surfaceContainerHigh = Color(0xFF2F2921),
+    surfaceContainerHighest = Color(0xFF3A342B),
+    primaryFixed = Color(0xFFFFDDB0), primaryFixedDim = Color(0xFFFFBA44),
+    onPrimaryFixed = Color(0xFF281800), onPrimaryFixedVariant = Color(0xFF614000),
+    secondaryFixed = Color(0xFFF9DEBB), secondaryFixedDim = Color(0xFFDCC3A1),
+    onSecondaryFixed = Color(0xFF261904), onSecondaryFixedVariant = Color(0xFF55442A),
+    tertiaryFixed = Color(0xFFD2EABD), tertiaryFixedDim = Color(0xFFB6CEA3),
+    onTertiaryFixed = Color(0xFF0E2004), onTertiaryFixedVariant = Color(0xFF394C2B),
 )
 
 @Composable
-fun PakkaTheme(dark: Boolean = isSystemInDarkTheme(), dynamicColor: Boolean = true, content: @Composable () -> Unit) {
-    val scheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            LocalContext.current.let { if (dark) dynamicDarkColorScheme(it) else dynamicLightColorScheme(it) }
-        dark -> PakkaDark
-        else -> PakkaLight
-    }
+fun PakkaTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     // Whether the phone's animations are on, for every screen under the theme (motion plan P1-01).
     CompositionLocalProvider(LocalAnimationsOn provides rememberAnimationsOn()) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        // Material's standard motion, made explicit (motion plan P1-12). Never the expressive scheme: its springs overshoot.
+        MaterialTheme(
+            colorScheme = if (dark) PakkaDark else PakkaLight,
+            motionScheme = MotionScheme.standard(),
+            typography = PakkaTypography,
+            content = content,
+        )
     }
 }

@@ -11,6 +11,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -78,6 +82,7 @@ class DisplayReaderTest {
         r.reader.prepare()
         assertNull(r.reader.read(500_000_000L))
         assertEquals(0, r.feed.starts)
+        assertEquals(DisplayCheck.Off, r.reader.displayCheck())
     }
 
     @Test
@@ -121,6 +126,7 @@ class DisplayReaderTest {
         assertTrue(abs(saved.quad[0].x - quad[0].x - 50f) <= 1f, "${saved.quad[0]} vs ${quad[0]}")
         assertEquals(tilted.toList(), saved.gravity)
         assertTrue("moved" in r.reader.status(), r.reader.status())
+        assertEquals(DisplayCheck.On(25), r.reader.displayCheck(), "found again: the box is in use")
     }
 
     @Test
@@ -131,6 +137,7 @@ class DisplayReaderTest {
         r.frames(this, 4_000, gravity = tilted) { darkMoved }
         assertNull(r.reader.read(500_000_000L), "capped at ACKNOWLEDGED: the beep decides")
         assertEquals(cal, r.store.saved, "nothing saved")
+        assertEquals(DisplayCheck.NeedsSetting, r.reader.displayCheck())
     }
 
     @Test
@@ -140,6 +147,32 @@ class DisplayReaderTest {
         r.frames(this, 4_000) { SevenSegRaster.render("26", setup) }
         assertNull(r.reader.read(500_000_000L))
         assertTrue("size" in r.reader.status(), r.reader.status())
+        assertEquals(DisplayCheck.NeedsSetting, r.reader.displayCheck())
+    }
+
+    /** C2: a new box, set up again from a fresh picture, clears "Needs setting again". */
+    @Test
+    fun aNewBoxClearsNeedsSettingAgain() = runTest {
+        val r = Rig(this, stored = cal.copy(frameW = 4000, frameH = 3000))
+        r.reader.prepare()
+        r.frames(this, 400) { SevenSegRaster.render("26", setup) }.join()
+        assertEquals(DisplayCheck.NeedsSetting, r.reader.displayCheck())
+        r.reader.calibrated(cal)
+        assertEquals(DisplayCheck.On(cal.shown), r.reader.displayCheck())
+    }
+
+    /** C2: a moved phone that was never found again, then the check turned off and set up again, reads On. */
+    @Test
+    fun turningTheCheckOffClearsTheMovedFlag() = runTest {
+        val r = Rig(this)
+        r.reader.prepare()
+        val darkMoved = SevenSegRaster.render("26", setup.copy(shiftX = 50f, brightness = 0.05f, seed = 6))
+        r.frames(this, 1_000, gravity = tilted) { darkMoved }.join()
+        assertEquals(DisplayCheck.NeedsSetting, r.reader.displayCheck())
+        r.reader.forget()
+        assertEquals(DisplayCheck.Off, r.reader.displayCheck())
+        r.reader.calibrated(cal)
+        assertEquals(DisplayCheck.On(25), r.reader.displayCheck())
     }
 
     @Test
@@ -156,6 +189,7 @@ class DisplayReaderTest {
         assertNull(r.store.saved)
         assertEquals(2, r.feed.stops)
         assertNotEquals(0, r.reader.status().length)
+        assertEquals(DisplayCheck.Off, r.reader.displayCheck())
     }
 
     @Test
@@ -218,5 +252,38 @@ class DisplayReaderTest {
         assertEquals(26, assertIs<DisplayRead.Value>(r.reader.read(500_000_000L)).tempC)
         assertEquals(emptyList(), cap.shots)
         assertEquals(0, r.reader.finish().saved)
+    }
+
+    /**
+     * C2: Settings and the display check screen ask for the status on the main thread, so it never waits for the
+     * camera thread, which can be busy finding a moved display. Here that thread is held while it saves the new place.
+     */
+    @Test
+    fun theStatusNeverWaitsForTheCameraThread() = runTest {
+        val saving = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val store = object : CropStore {
+            override fun load() = cal
+            override fun save(c: CropCalibration) {
+                saving.countDown()
+                release.await(10, TimeUnit.SECONDS)
+            }
+            override fun clear() = Unit
+        }
+        val feed = FakeFeed()
+        val reader = DisplayReader(store, backgroundScope, { 0L }).also { it.attach(feed) }
+        reader.prepare()
+        val sink = assertNotNull(feed.sink)
+        val moved = SevenSegRaster.render("26", setup.copy(shiftX = 50f, seed = 5))
+        val camera = thread { sink(0L, moved, tilted) }
+        try {
+            assertTrue(saving.await(10, TimeUnit.SECONDS), "the camera thread found the display and is saving its new place")
+            val asked = CompletableFuture.supplyAsync { reader.displayCheck() }
+            assertEquals(DisplayCheck.NeedsSetting, asked.get(2, TimeUnit.SECONDS), "not found yet: the box isn't in use")
+        } finally {
+            release.countDown()
+            camera.join(10_000)
+        }
+        assertEquals(DisplayCheck.On(25), reader.displayCheck(), "found again")
     }
 }

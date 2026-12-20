@@ -29,8 +29,11 @@ sealed interface RestoreAction {
 
     data object StopListen : RestoreAction
 
-    /** By day only: say that the AC will be turned back on (a tap before the resend cancels it). */
-    data object Announce : RestoreAction
+    /**
+     * By day only: say that the AC will be turned back on (a tap before the resend cancels it). [resendAtMs] is when the
+     * resend is due, so the dock counts down the real window (D10), even when this waited behind a command.
+     */
+    data class Announce(val resendAtMs: Long) : RestoreAction
 
     /** Send this full state to the AC. */
     data class Resend(val state: AcState) : RestoreAction
@@ -139,7 +142,7 @@ class RestoreMachine(
         return when (p) {
             is Phase.Settling -> settled(p)
             is Phase.Listening ->
-                if (night(t)) to(Phase.Quiet(p.backAt)) else to(Phase.Announced(p.backAt), RestoreAction.Announce)
+                if (night(t)) to(Phase.Quiet(p.backAt)) else to(Phase.Announced(p.backAt), RestoreAction.Announce(p.backAt + resendMs))
             is Phase.Announced, is Phase.Quiet -> {
                 val state = lastConfirmed()
                 if (state == null || !state.power) {

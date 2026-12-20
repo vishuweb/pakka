@@ -68,7 +68,7 @@ class RestoreMachineTest {
     @Test
     fun byDayItAnnouncesAt430ResendsAt500AndABeepBefore600IsAcknowledged() {
         val out = run(machine(), extra = mapOf(at(5, 20) to Beep(at(5, 20))))
-        assertEquals(listOf(at(4, 30)), out.of(Announce))
+        assertEquals(listOf(at(4, 30)), out.of(Announce(at(5, 0))), "the announce carries when the resend is due (D10)")
         assertEquals(listOf(at(5, 0)), out.resends())
         assertEquals(Resend(on), out.first { it.second is Resend }.second, "the last confirmed full state")
         assertEquals(listOf(at(5, 0)), out.of(RescheduleOff))
@@ -93,7 +93,7 @@ class RestoreMachineTest {
     @Test
     fun atNightThereIsNoAnnounceButStillTheResend() {
         val out = run(machine(night = true), extra = mapOf(at(5, 2) to Beep(at(5, 2))))
-        assertTrue(out.of(Announce).isEmpty())
+        assertTrue(out.none { it.second is Announce })
         assertEquals(listOf(at(5, 0)), out.resends())
         assertEquals(listOf(at(5, 2)), out.of(Final(OutcomeLevel.ACKNOWLEDGED)))
     }
@@ -142,7 +142,7 @@ class RestoreMachineTest {
         feed(Back(back))
         for (t in back - 3_000..at(4, 31) step 1_000L) feed(Tick(t))
         assertEquals(listOf(at(0, 3)), out.of(StartListen))
-        assertEquals(listOf(at(4, 30)), out.of(Announce))
+        assertEquals(listOf(at(4, 30)), out.of(Announce(at(5, 0))), "the announce carries when the resend is due (D10)")
     }
 
     @Test

@@ -127,7 +127,7 @@ class MicBeepSource(
         const val LEAD_MS = 600L
 
         /** The detector gives a beep out once a 300 ms pulse gap has passed. */
-        private const val TAIL_MS = 400L
+        const val TAIL_MS = 400L
     }
 }
 
