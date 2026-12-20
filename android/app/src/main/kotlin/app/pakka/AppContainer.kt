@@ -305,7 +305,10 @@ class AppContainer(val context: Context) {
         val id = p?.id ?: if (demoMode) VirtualAc.DEFAULT_FAMILY else null
         return Home(
             ac = id?.let { runCatching { Encoders.byId(it) }.getOrNull() },
-            acCopies = p?.copies ?: 1,
+            // Two copies of every AC frame, whatever the placement check said: on the first real AC (an LG from a
+            // Mi 10i, 20 Dec) one frame was sometimes missed and a change took 2-3 tries. A repeated absolute frame
+            // only sets the same thing again.
+            acCopies = if (demoMode && p == null) 1 else maxOf(2, p?.copies ?: 1),
             forced = p?.forced == true,
             tv = devices.tv()?.let { runCatching { TvEncoders.byId(it) }.getOrNull() },
             fan = devices.fan()?.let { runCatching { FanEncoders.byId(it) }.getOrNull() },

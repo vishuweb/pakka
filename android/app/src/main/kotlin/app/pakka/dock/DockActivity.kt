@@ -133,6 +133,7 @@ class DockActivity : ComponentActivity() {
         passBack = { !dockShown },
         onPick = { Log.i(TAG, "pick: $it"); vm.onPick(it) },
         onBedtime = { Log.i(TAG, "tap: bedtime tile"); vm.onBedtime() },
+        onBack = { Log.i(TAG, "back: ${vm.back()}") },
     )
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -181,8 +182,11 @@ class DockActivity : ComponentActivity() {
         // page, the states gallery): it does nothing, so Back never leaves the app. Targeting 36, predictive back may
         // never reach dispatchKeyEvent, so the dock relies on this too. A screen with a back arrow answers Back through
         // its own BackHandler (PakkaScreen), which is registered later and so takes precedence over this one.
+        // On the dock itself Back (the gesture, which skips dispatchKeyEvent) does what the Back key does there.
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = Unit
+            override fun handleOnBackPressed() {
+                if (dockShown) Log.i(TAG, "back: ${vm.back()}")
+            }
         })
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
@@ -432,7 +436,7 @@ class DockActivity : ComponentActivity() {
                                         DockScreen(
                                             ui, night = night, receipt = receipt, onTalkAreaTap = { router.onTalkArea() },
                                             onTalkAreaDown = { router.onTalkAreaDown() }, onSettingsHold = null, demoAc = demoAc,
-                                            demoUnplugged = demoUnplugged, onRetry = { router.onRetry() }, onPick = { router.onPick(it) },
+                                            demoUnplugged = demoUnplugged, onRetry = { router.onRetry() }, onPick = { router.onPick(it) }, onSayAgain = { router.onSayAgain() },
                                             onBedtimeTap = { router.onTile() },
                                         )
                                     }
@@ -477,6 +481,7 @@ class DockActivity : ComponentActivity() {
                                 onRetry = { router.onRetry() },
                                 onPick = { router.onPick(it) },
                                 onBedtimeTap = { router.onTile() },
+                                onSayAgain = { router.onSayAgain() },
                             )
                         }
                     }

@@ -611,7 +611,11 @@ class BedsideTest {
             val v = b(s)
             assertTrue(v.reserve.yes)
             val fixed = BedsideSizes.SMALL_CLOCK_MM + 2f + 3f + BedsideSizes.chipsHeightMm(v.chips, portraitW) + BedsideSizes.yesBlockMm()
-            assertEquals(BedsideSizes.GAP_MM + BedsideSizes.YES_PILL_MM + 3f + 2 * BedsideSizes.captionHeightMm(), BedsideSizes.yesBlockMm(), 0.001f, "the hint may wrap to two lines")
+            assertEquals(
+                BedsideSizes.GAP_MM + BedsideSizes.YES_PILL_MM + 3f + 2 * BedsideSizes.captionHeightMm() + 3f + BedsideSizes.SAY_AGAIN_MM,
+                BedsideSizes.yesBlockMm(), 0.001f, "the hint may wrap to two lines, and 'Phir boliye' goes under it",
+            )
+            assertTrue(BedsideSizes.SAY_AGAIN_MM >= 7.6f, "'Phir boliye' is at least 48 dp tall")
             val box = portraitH - demoPill - fixed
             val hero = v.hero as Hero.Value
             val text = BedsideSizes.valueText(hero)!!

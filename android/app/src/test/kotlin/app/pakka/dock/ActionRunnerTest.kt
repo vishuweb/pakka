@@ -1785,4 +1785,74 @@ class ActionRunnerTest {
         assertEquals(emptyList(), r.port.sent)
         assertEquals(1, d.finishes)
     }
+
+    // ---- Back on the dock and 'Phir boliye' (owner, 20 Dec) -------------------------------------------------------
+
+    @Test
+    fun backWhileAskingSendsNothingAndListensAgainAtOnce() = runTest {
+        val heard = FakeListener(ListenResult.Heard("सो रहा हूँ", ByteArray(0)), ListenResult.Heard("सो रहा हूँ", ByteArray(0)))
+        val r = Rig(this, LocalTime.of(21, 30), listener = heard)
+        launch {
+            r.runner.phase.first { it == DockPhase.ASKING }
+            delay(500)
+            assertTrue(r.runner.back())
+        }
+        r.runner.submit(ActionRequest.Tap)
+        r.done(2)
+        assertEquals(emptyList(), r.port.sent)
+        assertEquals(2, heard.listens, "it listened again")
+        assertTrue("\"path\":\"back\"" in r.trace.first(), r.trace.first())
+        assertTrue("\"confirm\":false" in r.trace.first())
+        assertEquals(1, r.voice.said.count { it == VoiceLines.v04() }, "'nothing changed' only after the second, unanswered ask")
+        assertEquals(2, r.voice.said.count { it == VoiceLines.earcon() }, "the earcon says the mic is open again")
+    }
+
+    @Test
+    fun backDuringTheReadBackListensAgainOnceItEnds() = runTest {
+        val heard = FakeListener(ListenResult.Heard("सो रहा हूँ", ByteArray(0)))
+        val r = Rig(this, LocalTime.of(21, 30), listener = heard)
+        launch {
+            r.runner.phase.first { it == DockPhase.READBACK }
+            assertTrue(r.runner.back())
+        }
+        r.runner.submit(ActionRequest.Tap)
+        r.done(2)
+        assertEquals(emptyList(), r.port.sent)
+        assertEquals(2, heard.listens)
+        assertTrue("\"path\":\"back\"" in r.trace.first(), r.trace.first())
+    }
+
+    @Test
+    fun backWhileListeningDropsTheWordsSaysNothingAndShowsTheClock() = runTest {
+        val heard = FakeListener(ListenResult.Heard("सो रहा हूँ", ByteArray(0)))
+        val r = Rig(this, LocalTime.of(21, 30), listener = heard)
+        launch {
+            r.runner.phase.first { it == DockPhase.LISTENING }
+            delay(300)
+            assertTrue(r.runner.back())
+        }
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(emptyList(), r.port.sent)
+        assertTrue("\"path\":\"back\"" in r.trace.single(), r.trace.single())
+        assertEquals(listOf(VoiceLines.earcon()), r.voice.said, "nothing after the earcon: no read-back, no 'nothing changed'")
+        assertEquals(DockPhase.IDLE, r.runner.phase.value)
+        assertFalse(r.states.any { it is DockUiState.ReadBack })
+    }
+
+    @Test
+    fun backWhileSendingDoesNothing() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30))
+        var during: Boolean? = null
+        launch {
+            r.runner.phase.first { it == DockPhase.ASKING }
+            r.runner.taps.emit(TapAction.YES)
+            r.runner.phase.first { it == DockPhase.SENDING }
+            during = r.runner.back()
+        }
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(false, during)
+        assertEquals(listOf(comfortFrame), r.port.sent, "a command on its way is never cut in half")
+    }
 }

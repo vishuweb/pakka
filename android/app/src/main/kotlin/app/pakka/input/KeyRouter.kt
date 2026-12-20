@@ -10,8 +10,9 @@ import app.pakka.core.input.TapMeaning
 /**
  * Turns bed-button key events and talk-area taps into tap actions (FR-IN-1, 2, 4, 5, 6).
  * Configured tap keys and every volume key are always consumed, so the button never changes the
- * system volume. BACK is consumed only on the dock, so it never leaves the dock; on the other
- * screens [passBack] is true and Back goes to the screen, which does what its back arrow does (G6).
+ * system volume. BACK is consumed only on the dock, so it never leaves the dock; there it goes to [onBack] once, on
+ * release (the dock listens again from the yes wait, or goes back to the clock). On the other screens [passBack] is
+ * true and Back goes to the screen, which does what its back arrow does (G6).
  * A tap's meaning is read before it goes through [gate]; an ignored meaning (Read-back,
  * Thinking, Sending) is still consumed. A held key taps once: its repeats (`repeatCount` > 0) are
  * consumed and do nothing.
@@ -27,10 +28,16 @@ class KeyRouter(
     val onPick: (Pick) -> Unit = {},
     /** D11: the bedtime tile tapped at idle, once through [gate]. */
     val onBedtime: () -> Unit = {},
+    /** Back on the dock, and the 'Phir boliye' pill. */
+    val onBack: () -> Unit = {},
 ) {
     /** True = consumed. */
     fun onKey(keyCode: Int, action: Int, repeatCount: Int = 0): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK) return !passBack()
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (passBack()) return false
+            if (action == KeyEvent.ACTION_UP && repeatCount == 0) onBack()
+            return true
+        }
         val isTap = keyCode in tapKeys
         if (!isTap) return keyCode in VOLUME_KEYS
         if (action == KeyEvent.ACTION_DOWN && repeatCount == 0) tap()
@@ -60,6 +67,17 @@ class KeyRouter(
      * D6: the 'Phir se' pill. On a result it asks for the failed step again, through the same gate as every tap;
      * anywhere else it is a talk-area tap.
      */
+    /**
+     * The 'Phir boliye' pill under "Haan": through the same gate as every tap, it says the request again instead of a
+     * yes. Anywhere else (the pill has gone) it is a talk-area tap.
+     */
+    fun onSayAgain(): Boolean {
+        if (phase() != DockPhase.ASKING && phase() != DockPhase.READBACK) return onTalkArea()
+        downIn = null
+        if (gate.accept(now())) onBack()
+        return true
+    }
+
     fun onRetry(): Boolean {
         if (phase() != DockPhase.RESULT) return onTalkArea()
         downIn = null
