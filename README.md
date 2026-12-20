@@ -237,6 +237,61 @@ From the screen recordings of the Mi 10i in the demo, on the real LG AC (not moc
 
 <p align="center"><img src="docs/screenshots/07-telegram-alert.png" width="46%" alt="The child's Telegram: 'Maa ka AC jawab nahi de raha', then 'Maa ko call karein' and the call-112 line"><br><sub>The alert on the child's Telegram when the AC doesn't answer (from a test on 20 Dec). It says: Maa's AC is not responding; call Maa.</sub></p>
 
+## Tech stack
+
+| Part | What it uses |
+|---|---|
+| **App** | Kotlin 2.4, Jetpack Compose (Material 3), Android 11+ (min SDK 30, target SDK 36), arm64 only. Gradle with a version catalog, Java 17 |
+| **IR** | Android's `ConsumerIrManager` (the phone's IR blaster). AC frames come from `ir-codec`, a pure Kotlin port of nine 38 kHz AC protocols from [IRremoteESP8266](https://github.com/crankyoldgit/IRremoteESP8266); TV, set-top box and fan codes are in `core` |
+| **Speech in** | [Vosk](https://alphacephei.com/vosk/) small Hindi model for the fixed phrases, and Silero VAD through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) to tell when the parent stops speaking. Both run on the phone |
+| **Free-form requests** | Gemma 4 E2B through Google's [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM), on the phone, only on phones that report at least 7 GB of RAM (8 GB phones). An optional 2.5 GB download, checked by size and SHA-256 |
+| **Speech out** | 121 pre-recorded Hindi voice clips, played on the phone (no text-to-speech service) |
+| **Checking the AC** | Pakka's own code: a beep detector tuned to this AC's beep at setup, and a 7-segment digit reader on CameraX frames, both in `core` |
+| **Alert relay** | TypeScript on [Hono](https://hono.dev/), run on Cloudflare Workers with D1, or on a laptop with Node and SQLite. Sends fixed-text alerts through the Telegram Bot API. Tested with Vitest |
+| **Tests** | JUnit 5 and kotlinx-coroutines-test: 95 test files across `core`, `ir-codec` and the app. Most of the logic is in `core`, which has no Android dependency, so it runs on any JVM |
+
+## Repo structure
+
+```
+pakka/
+├── android/                      the app (Gradle project)
+│   ├── app/                      Android: dock screen, setup, mic, camera, IR, alerts
+│   │   └── src/main/kotlin/app/pakka/
+│   │       ├── dock/             the bedside screen, and the service that runs each command
+│   │       ├── setup/            setup: AC, TV, set-top box, fan, alerts
+│   │       ├── pairing/          pairing an AC by beep timing, and recording its beep
+│   │       ├── speech/           Vosk listener and voice-activity detection
+│   │       ├── llm/              Gemma 4 E2B through LiteRT-LM, and its download
+│   │       ├── camera/           display crop and the camera frames it reads
+│   │       ├── ir/               the phone's IR blaster
+│   │       ├── tts/              the recorded Hindi voice lines
+│   │       ├── alerts/           the queue's link to the relay
+│   │       ├── power/            power-cut detection and recovery
+│   │       ├── demo/             the virtual AC for phones without an IR blaster
+│   │       ├── tv/, fan/         TV, set-top box and fan control
+│   │       └── ui/               Compose screens and theme
+│   ├── core/                     pure Kotlin, no Android: the logic, unit tested on the JVM
+│   │   └── src/main/kotlin/app/pakka/core/
+│   │       ├── nlu/              fixed phrases, plan building, read-back, model output checks
+│   │       ├── pairing/          timed sweep, probability model, stop rules
+│   │       ├── verify/, audio/   beep detection and the result of each check
+│   │       ├── vision/           7-segment digit reader
+│   │       ├── ir/               TV, set-top box and fan codes, IR pattern limits
+│   │       ├── input/            press, yes window and the no-words offer
+│   │       ├── safety/, night/   temperature limits, rate limits, night rules
+│   │       ├── power/            power-cut restore steps
+│   │       ├── alerts/           alert queue, consent, retry timing
+│   │       └── privacy/          chup mode and the privacy receipt
+│   └── third_party/ir-codec/     AC protocols ported from IRremoteESP8266 (its licence is kept)
+├── relay/                        the alert relay: Telegram, status page, Workers or Node
+│   ├── src/                      routes, storage (D1, SQLite, memory) and message text
+│   └── test/                     Vitest tests
+├── scripts/                      fetch_models.py (the speech models, pinned and checked)
+└── docs/                         pitch deck PDF, diagrams and screenshots
+```
+
+**Build from source:** run `python scripts/fetch_models.py` once (it downloads the Vosk Hindi model, Silero VAD and sherpa-onnx, which the repo doesn't hold), then `./gradlew :app:assembleDebug` in `android/`. Run the tests with `./gradlew test`, and the relay's with `npm test` in `relay/`.
+
 ## Evaluation plan, and where it stands
 
 | What we test | Numbers we report | On 20 Dec |
