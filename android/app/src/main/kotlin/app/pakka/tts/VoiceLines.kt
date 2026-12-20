@@ -21,6 +21,9 @@ object VoiceLines {
     fun v02(): List<Clip> = listOf(p("sone_wala_ac_lagaun"), HAAN)
     fun v02d(temp: Int = 26): List<Clip> = listOf(p("ac"), Clip.Num(temp), p("pe_chalaun"), HAAN)
     fun v04(): List<Clip> = listOf(p("theek_hai_kuch_nahi"))
+
+    /** After 'AC badal gaya': the parent's word is taken. */
+    fun seen(): List<Clip> = listOf(p("theek_hai"))
     fun v05(): List<Clip> = listOf(p("samajh_nahi"))
     fun v06(): List<Clip> = listOf(p("ek_baar_aur"))
 

@@ -858,6 +858,31 @@ class ActionRunnerTest {
     }
 
     @Test
+    fun acChangedAfterAFailureSendsNothingAndShowsTheParentsWordNotABeep() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30), answers = false)
+        r.yesAfterAsking(this)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(DockUiState.Failed(DeviceGlyph.AC), r.runner.ui.value)
+        r.runner.submit(ActionRequest.Seen)
+        r.done(2)
+        assertEquals(2, r.port.sent.size, "nothing more is sent")
+        assertEquals(DockUiState.SentUnconfirmed(DeviceGlyph.AC, 26, seen = true), r.runner.ui.value)
+        assertEquals(VoiceLines.seen(), r.voice.said.last())
+        assertTrue("\"path\":\"seen\"" in r.trace[1], r.trace[1])
+        assertTrue("\"verify\":null" in r.trace[1], r.trace[1])
+    }
+
+    @Test
+    fun acChangedWithTheFailureGoneDoesNothing() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30))
+        r.runner.submit(ActionRequest.Seen)
+        r.done(1)
+        assertTrue(r.port.sent.isEmpty())
+        assertTrue(r.voice.said.isEmpty(), "${r.voice.said}")
+    }
+
+    @Test
     fun phirSeWithNoYesSendsNothingMore() = runTest {
         val r = Rig(this, LocalTime.of(21, 30), answers = false)
         r.yesAfterAsking(this)

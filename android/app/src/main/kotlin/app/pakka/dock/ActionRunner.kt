@@ -341,6 +341,8 @@ class ActionRunner(
                 } else {
                     tap(t)
                 }
+                // With the Failed screen gone there is nothing to agree with: back to the clock.
+                ActionRequest.Seen -> if (retry != null) seen(retry, t) else toIdle()
                 ActionRequest.Bedtime -> bedtime(t)
                 ActionRequest.OffTime -> offTime(t)
                 is ActionRequest.Typed -> typed(r, t)
@@ -850,6 +852,26 @@ class ActionRunner(
         t.txStartMs += tx.startNs / 1_000_000
         t.txEndMs += tx.endNs / 1_000_000
         return true
+    }
+
+    /**
+     * 'AC badal gaya' (owner, 20 Dec): the parent saw the AC take the failed step, though no beep was heard. Nothing
+     * is sent. The dock now takes that state as the AC's, so the next command expects the right beep, and shows it as
+     * the parent's word ("Aapne dekh liya"): never the beep's wave, never the tick or "pakka".
+     */
+    private suspend fun seen(failed: Plan, t: TraceLine) {
+        t.path = "seen"
+        val target = failed.steps.filterIsInstance<Step.AcSet>().lastOrNull()?.target ?: return toIdle()
+        lastSent = target
+        lastConfirmed = target
+        showResult(
+            DockUiState.SentUnconfirmed(
+                if (target.power) DeviceGlyph.AC else DeviceGlyph.AC_OFF,
+                target.tempC.takeIf { target.power },
+                seen = true,
+            ),
+        )
+        voice.say(VoiceLines.seen())
     }
 
     /** [failed]: what 'Phir se' sends again if this AC step failed (D6). */

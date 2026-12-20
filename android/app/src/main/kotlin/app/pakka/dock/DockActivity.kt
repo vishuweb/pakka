@@ -134,6 +134,7 @@ class DockActivity : ComponentActivity() {
         onPick = { Log.i(TAG, "pick: $it"); vm.onPick(it) },
         onBedtime = { Log.i(TAG, "tap: bedtime tile"); vm.onBedtime() },
         onBack = { Log.i(TAG, "back: ${vm.back()}") },
+        onSeen = { vm.seen() },
     )
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -436,7 +437,7 @@ class DockActivity : ComponentActivity() {
                                         DockScreen(
                                             ui, night = night, receipt = receipt, onTalkAreaTap = { router.onTalkArea() },
                                             onTalkAreaDown = { router.onTalkAreaDown() }, onSettingsHold = null, demoAc = demoAc,
-                                            demoUnplugged = demoUnplugged, onRetry = { router.onRetry() }, onPick = { router.onPick(it) }, onSayAgain = { router.onSayAgain() },
+                                            demoUnplugged = demoUnplugged, onRetry = { router.onRetry() }, onPick = { router.onPick(it) }, onSayAgain = { router.onSayAgain() }, onChanged = { router.onChanged() },
                                             onBedtimeTap = { router.onTile() },
                                         )
                                     }
@@ -481,7 +482,7 @@ class DockActivity : ComponentActivity() {
                                 onRetry = { router.onRetry() },
                                 onPick = { router.onPick(it) },
                                 onBedtimeTap = { router.onTile() },
-                                onSayAgain = { router.onSayAgain() },
+                                onSayAgain = { router.onSayAgain() }, onChanged = { router.onChanged() },
                             )
                         }
                     }

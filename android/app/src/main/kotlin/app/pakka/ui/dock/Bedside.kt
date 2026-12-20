@@ -113,6 +113,12 @@ object BedsideCopy {
     const val PAKKA = "Pakka"
     const val SENT = "Bheja hai"
 
+    /** After 'AC badal gaya': the parent's word, not a beep or a reading. */
+    const val SEEN = "Aapne dekh liya" // Draft: Hindi review
+
+    /** On a failure, under 'Phir se': the parent saw the AC change anyway. */
+    const val CHANGED = "AC badal gaya" // Draft: Hindi review
+
     /** FR-TV-3 checks a TV command by its sound changing; a draft line for a Hindi speaker to confirm (§5.4). */
     const val TV_SOUND = "TV ki awaaz badli"
     const val SETUP = "Abhi setup baaki hai"
@@ -248,9 +254,9 @@ fun bedside(s: DockUiState, night: Boolean, zone: ZoneId): BedsideView {
         }
         is DockUiState.Verified -> active(Hero.Value(DeviceGlyph.AC, s.value, StateGlyph.DISPLAY_TICK), BedsideCopy.PAKKA, Tone.SUCCESS)
         is DockUiState.SentUnconfirmed -> if (s.device == DeviceGlyph.AC_OFF) {
-            active(Hero.Value(DeviceGlyph.AC, null, StateGlyph.OUTLINED_ARROW, off = true), BedsideCopy.SENT, Tone.RESULT)
+            active(Hero.Value(DeviceGlyph.AC, null, StateGlyph.OUTLINED_ARROW, off = true), if (s.seen) BedsideCopy.SEEN else BedsideCopy.SENT, Tone.RESULT)
         } else {
-            active(Hero.Value(s.device, s.level, StateGlyph.OUTLINED_ARROW), BedsideCopy.SENT, Tone.RESULT)
+            active(Hero.Value(s.device, s.level, StateGlyph.OUTLINED_ARROW), if (s.seen) BedsideCopy.SEEN else BedsideCopy.SENT, Tone.RESULT)
         }
         // D6: still the cross, the fault colour and no number; 'Phir se' asks again, the remote line says what else works.
         is DockUiState.Failed -> active(Hero.Value(s.device, null, StateGlyph.CROSS), BedsideCopy.noAnswer(s.device), Tone.FAULT)

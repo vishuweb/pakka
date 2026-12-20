@@ -30,6 +30,8 @@ class KeyRouter(
     val onBedtime: () -> Unit = {},
     /** Back on the dock, and the 'Phir boliye' pill. */
     val onBack: () -> Unit = {},
+    /** 'AC badal gaya' under a failure, once through [gate]. */
+    val onSeen: () -> Unit = {},
 ) {
     /** True = consumed. */
     fun onKey(keyCode: Int, action: Int, repeatCount: Int = 0): Boolean {
@@ -75,6 +77,14 @@ class KeyRouter(
         if (phase() != DockPhase.ASKING && phase() != DockPhase.READBACK) return onTalkArea()
         downIn = null
         if (gate.accept(now())) onBack()
+        return true
+    }
+
+    /** 'AC badal gaya' under 'Phir se': only on a result (the Failed screen); anywhere else a talk-area tap. */
+    fun onChanged(): Boolean {
+        if (phase() != DockPhase.RESULT) return onTalkArea()
+        downIn = null
+        if (gate.accept(now())) onSeen()
         return true
     }
 

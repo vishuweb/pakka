@@ -60,6 +60,9 @@ class DockViewModel(
     /** Back on the dock, or 'Phir boliye': see [ActionRunner.back]. */
     fun back(): Boolean = runner.back()
 
+    /** 'AC badal gaya': the parent saw the AC change after a failure. */
+    fun seen() = runner.submit(ActionRequest.Seen)
+
     /** D5: a picture tapped, already through the tap gate. */
     fun onPick(p: Pick) = runner.pick(p)
 

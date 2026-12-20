@@ -74,6 +74,7 @@ fun DockScreen(
     onPick: ((Pick) -> Unit)? = null,
     onBedtimeTap: (() -> Unit)? = null,
     onSayAgain: (() -> Unit)? = null,
+    onChanged: (() -> Unit)? = null,
 ) {
     val view = bedside(state, night, zone)
     // The clock ticks on the minute, and on the second only while the power-back countdown is up (D10); the gallery and
@@ -137,6 +138,7 @@ fun DockScreen(
                     onPick = onPick,
                     onBedtime = onBedtimeTap,
                     onSayAgain = onSayAgain,
+                    onChanged = onChanged,
                 )
             }
             // The fill is read only where the ring is drawn, so each frame of a hold redraws the ring, not the dock.
