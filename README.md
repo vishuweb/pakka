@@ -4,7 +4,7 @@
 
 > [!IMPORTANT]
 > ### 📄 [View the pitch deck (PDF) →](docs/Pakka-pitch-deck.pdf)
-> 13 slides: the problem, how Pakka works, pairing without an IR receiver, business and the prototype plan.
+> 13 slides: the problem, how Pakka works, pairing without an IR receiver, business and the prototype status on 20 Dec.
 
 > [!NOTE]
 > ### 📱 [Download the prototype APK (v0.1.0) →](https://github.com/vishuweb/pakka/releases/download/v0.1.0/app-release.apk)
@@ -109,6 +109,8 @@
 
 ## What Pakka does
 
+This section describes what the build does. What has been tested on real hardware so far is listed under [Prototype status](#prototype-status-round-2-20-dec).
+
 <p align="center">
   <img src="docs/pakka-flow.svg" width="100%" alt="Pakka flow: the parent presses the bed button or the on-screen button and says 'So raha hoon'; Pakka plans the steps on the phone; it reads the plan back and sends only if the parent presses again within 10 seconds; the IR blaster sends; if the AC's beep or display, or the TV's sound, confirms a step, Pakka says what it checked; a step that can't be checked (the fan, a channel, chup mode, or a TV whose sound didn't change) is reported as sent, with no retry and no alert; if the AC doesn't answer, it retries once; if it still fails, it says so and alerts the child, only for alert types the parent said yes to, held till 6 am at night; each result comes with a privacy receipt.">
 </p>
@@ -172,7 +174,9 @@ Phones can send IR but can't receive it, so a phone can't learn codes from a rem
 | Groups of codes | 11.8 | 25 s | 38 s | 1.0% |
 | **Timed sweep (beep timing) + probability model (Pakka)** | **5.6** | **~20 s** | **25 s** | **0.8%** |
 
-These are simulated figures. Every method uses the same stop rule (99% for one code, or 95% for "not supported") and runs until it stops, so all three end up about equally accurate. Pakka's gain is speed: about half the average time of trying one code at a time, and 25 s instead of 68 s for the slowest 10% of runs. Probe counts don't compare across rows, because in the simulation Pakka's first probe is the sweep, which sends all 40 simulated code families (the prototype has nine). An earlier version of this table showed 37.7% wrong pairings for one code at a time; that came from a 30-probe limit in the simulation, which often stopped before the right code was sent. In the simulation, the timed sweep packs back-to-back frames into bursts of up to 2 seconds. Some phone IR drivers reject long patterns, so the prototype sends one code per `transmit()` call, which adds a few milliseconds of overhead per code. We will report the measured numbers.
+These are simulated figures. Every method uses the same stop rule (99% for one code, or 95% for "not supported") and runs until it stops, so all three end up about equally accurate. Pakka's gain is speed: about half the average time of trying one code at a time, and 25 s instead of 68 s for the slowest 10% of runs. Probe counts don't compare across rows, because in the simulation Pakka's first probe is the sweep, which sends all 40 simulated code families (the prototype has nine). An earlier version of this table showed 37.7% wrong pairings for one code at a time; that came from a 30-probe limit in the simulation, which often stopped before the right code was sent. In the simulation, the timed sweep packs back-to-back frames into bursts of up to 2 seconds. Some phone IR drivers reject long patterns, so the prototype sends one code per `transmit()` call, which adds a few milliseconds of overhead per code.
+
+**Measured so far:** one pairing run on a real LG AC, from a Xiaomi Mi 10i, took 38.6 s. That is a single run, so it isn't yet a comparison with the simulated figures.
 
 **Prior art, stated honestly:**
 - One For All remotes have an auto-search mode in which the remote steps through codes while the user watches the AC.
@@ -183,7 +187,7 @@ These are simulated figures. Every method uses the same stop rule (99% for one c
 
 Pakka's difference is that **a phone with no IR receiver senses the AC's response itself**, with no human watching, and uses the timing of the beep plus a calibrated probability model to decide.
 
-**Coverage:** the prototype sends nine 38 kHz AC protocols ported from the open-source [IRremoteESP8266](https://github.com/crankyoldgit/IRremoteESP8266) library: LG (two variants), Voltas (two variants), Daikin (280-bit), Coolix, Midea, Gree and Samsung. ACs whose power button is a toggle are left out for now, because Pakka never sends an AC a code that toggles its power. ACs whose protocol isn't among these nine should get "abhi supported nahi" rather than a wrong pairing: Pakka accepts a code only at 99% confidence, and says not supported at 95% confidence that none fits (designed this way, not yet tested on an unsupported AC).
+**Coverage:** the prototype sends nine 38 kHz AC protocols ported from the open-source [IRremoteESP8266](https://github.com/crankyoldgit/IRremoteESP8266) library: LG (two variants), Voltas (two variants), Daikin (280-bit), Coolix, Midea, Gree and Samsung. ACs whose power button is a toggle are left out for now, because Pakka never sends an AC a code that toggles its power. ACs whose protocol isn't among these nine should get "abhi supported nahi" rather than a wrong pairing: Pakka accepts a code only at 99% confidence, and says not supported at 95% confidence that none fits (designed this way, not yet tested on an unsupported AC). Tested on a real AC so far: one LG. The build also sends codes for LG, Samsung and Sony TVs, the Tata Play set-top box and the Atomberg fan; none of these has been tested on a real device yet.
 
 ## What the phone does
 
@@ -204,7 +208,7 @@ Pakka's difference is that **a phone with no IR receiver senses the AC's respons
 ## Privacy and consent
 
 - **The parent consents, not the child.** At setup Pakka explains itself in Hindi, and the parent approves each alert type with their own tap. At the final, the parent also repeats back in their own words what it does. Without this consent, Pakka works as a talking remote only: no alerts and nothing sent anywhere.
-- **The parent approves every alert type.** The child's app shows fault alerts only, such as "AC not responding". It never shows voice, video, a history, or when the parent was last active.
+- **The parent approves every alert type.** The child gets fault alerts only. In this build they arrive on Telegram, through the team's alert relay, and two types are raised: "AC not responding" and "Power came back, but the AC did not restart". An alert never carries voice, video, a history, or when the parent was last active.
 - **Camera:** used only after a tap. Before the first use, Pakka explains why it needs the camera and shows the parent the exact frame it captures. The camera never points at the TV or the bed. Placing the phone face-down ("chup" mode) turns off both the mic and the camera.
 - **No audio is stored**, and there is no always-on listening.
 
@@ -223,7 +227,7 @@ On the iQOO 16, Gemma 4 takes **the voice command and the display photo together
 | **Simulated** | The pairing speed-up figures in "Pairing without an IR receiver" above |
 | **Not tested yet** | A TV, set-top box or fan; any other AC; reading an AC's display with the camera; the usability test with people aged 60+ |
 
-The evaluation plan below is what we set out to measure; the rows above are what was done by the Round 2 deadline.
+The evaluation plan below is what we set out to measure, with where each test stands; the rows above are what was done by the Round 2 deadline.
 
 ### Screenshots
 
@@ -233,14 +237,14 @@ From the screen recordings of the Mi 10i in the demo, on the real LG AC (not moc
 
 <p align="center"><img src="docs/screenshots/07-telegram-alert.png" width="46%" alt="The child's Telegram: 'Maa ka AC jawab nahi de raha', then 'Maa ko call karein' and the call-112 line"><br><sub>The alert on the child's Telegram when the AC doesn't answer (from a test on 20 Dec). It says: Maa's AC is not responding; call Maa.</sub></p>
 
-## Evaluation plan (prototype, Dec 16–20)
+## Evaluation plan, and where it stands
 
-| What we test | Numbers we report |
-|---|---|
-| Pairing: simulator (40 and 80 code families, labelled simulated), a virtual AC in the app with a hidden protocol, and one borrowed AC (10 pairing runs in one evening session). More ACs, and setup by a non-technical relative, at the final | Probes and seconds to pair (distribution), wrong pairings, false and missed beep rates, with n and the number of AC models |
-| IR reach: a TV at 1 m and 3 m, and a placement check on the borrowed AC. The full grid (angles, ceiling bounce, fan and TV running) needs a receiver or more AC time, so it comes at the final | Success rate with 95% intervals |
-| Daytime usability test with 5–8 people aged 60+, including lying down and with dentures out (no night trials in December) | Task success and wrong-action rate, with confidence intervals per speaker |
-| Phone runs on battery: 6 pairs of 5-minute idle and active blocks (scripted actions), current and voltage sampled once a second | Energy per action in joules (95% CI), p50/p95 latency, temperature rise |
+| What we test | Numbers we report | On 20 Dec |
+|---|---|---|
+| Pairing: simulator (40 and 80 code families, labelled simulated), a virtual AC in the app with a hidden protocol, and one borrowed AC (10 pairing runs in one evening session). More ACs, and setup by a non-technical relative, at the final | Probes and seconds to pair (distribution), wrong pairings, false and missed beep rates, with n and the number of AC models | Simulator: done (40 families, figures above). Virtual AC: in the app's demo mode. Real AC: one LG, one pairing run (38.6 s), not the 10 planned |
+| IR reach: a TV at 1 m and 3 m, and a placement check on the borrowed AC. The full grid (angles, ceiling bounce, fan and TV running) needs a receiver or more AC time, so it comes at the final | Success rate with 95% intervals | Not done: no TV tested yet |
+| Daytime usability test with 5–8 people aged 60+, including lying down and with dentures out (no night trials in December) | Task success and wrong-action rate, with confidence intervals per speaker | Not done |
+| Phone runs on battery: 6 pairs of 5-minute idle and active blocks (scripted actions), current and voltage sampled once a second | Energy per action in joules (95% CI), p50/p95 latency, temperature rise | No results to report yet |
 
 **Ethics:**
 - We run this as a usability test and will ask the institute's ethics committee whether it needs review.
@@ -257,7 +261,7 @@ From the screen recordings of the Mi 10i in the demo, on the real LG AC (not moc
 ## Day-1 checks
 
 1. **Done:** third-party apps can use the IR blaster on vivo/iQOO phones. **Still to do:** log `getCarrierFrequencies()`, and find the longest IR pattern the phone accepts (from its kernel and driver, then one long frame on the borrowed AC).
-2. Measure Gemma 4 E2B load time and audio latency on a Snapdragon phone (image input is for the final).
+2. Measure Gemma 4 E2B load time and audio latency on a Snapdragon phone (image input is for the final). So far it is measured on a MediaTek phone, the realme above.
 3. Set the OriginOS options so Pakka isn't killed in the background: autostart, background power use, recents lock.
 
 ## Team
