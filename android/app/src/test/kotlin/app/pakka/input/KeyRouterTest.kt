@@ -27,10 +27,30 @@ class KeyRouterTest {
     }
 
     @Test
-    fun backIsConsumedAndDoesNothing() {
-        assertTrue(down(KeyEvent.KEYCODE_BACK))
-        assertTrue(up(KeyEvent.KEYCODE_BACK))
+    fun backIsConsumedOnTheDockAndAsksOnceOnRelease() {
+        var backs = 0
+        val r = KeyRouter(TapGate(), { phase }, { actions += it }, { now }, onBack = { backs++ })
+        assertTrue(r.onKey(KeyEvent.KEYCODE_BACK, KeyEvent.ACTION_DOWN))
+        assertEquals(0, backs, "not on the way down")
+        assertTrue(r.onKey(KeyEvent.KEYCODE_BACK, KeyEvent.ACTION_UP))
+        assertTrue(r.onKey(KeyEvent.KEYCODE_BACK, KeyEvent.ACTION_UP, repeatCount = 1))
+        assertEquals(1, backs)
+        assertEquals(emptyList(), actions, "Back is never a tap")
+    }
+
+    @Test
+    fun sayAgainActsOnlyWhileAskingElseItIsATalkAreaTap() {
+        var backs = 0
+        val r = KeyRouter(TapGate(), { phase }, { actions += it }, { now }, onBack = { backs++ })
+        phase = DockPhase.ASKING
+        assertTrue(r.onSayAgain())
+        assertEquals(1, backs)
         assertEquals(emptyList(), actions)
+        phase = DockPhase.IDLE
+        now += 2_000
+        r.onSayAgain()
+        assertEquals(1, backs)
+        assertEquals(listOf(TapAction.START_LISTEN), actions)
     }
 
     /** G6: off the dock, Back reaches the screen (it does what the screen's back arrow does); on the dock it is still consumed. */

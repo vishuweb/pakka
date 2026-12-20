@@ -57,6 +57,9 @@ class DockViewModel(
 
     fun onTapAction(a: TapAction) = route(a)
 
+    /** Back on the dock, or 'Phir boliye': see [ActionRunner.back]. */
+    fun back(): Boolean = runner.back()
+
     /** D5: a picture tapped, already through the tap gate. */
     fun onPick(p: Pick) = runner.pick(p)
 

@@ -5,14 +5,20 @@ import kotlin.math.abs
 
 /** What one kind of beep from this AC sounds like: tone, length of one pulse, number of pulses. */
 data class BeepTemplate(val freqHz: Int, val durationMs: Int, val count: Int) {
+    /**
+     * The tone within [freqTol] and the pulse length within [durTol]; the pulses may be one more than learned, since
+     * two copies of a frame can make the AC beep twice in a row (20 Dec, LG). Far more pulses (LG's five, "not
+     * supported") never match.
+     */
     fun matches(e: BeepEvent, freqTol: Double = 0.02, durTol: Double = 0.30): Boolean =
-        e.count == count &&
+        e.count in count..count + 1 &&
             abs(e.freqHz - freqHz) <= freqTol * freqHz &&
             abs(e.durationMs - durationMs) <= durTol * durationMs
 
-    /** How far [e] is from this template, in default tolerances (0 = exact). */
+    /** How far [e] is from this template, in default tolerances (0 = exact); an extra pulse costs more than any tone. */
     internal fun distance(e: BeepEvent): Double =
-        abs(e.freqHz - freqHz) / (0.02 * freqHz) + abs(e.durationMs - durationMs) / (0.30 * durationMs)
+        abs(e.freqHz - freqHz) / (0.02 * freqHz) + abs(e.durationMs - durationMs) / (0.30 * durationMs) +
+            10.0 * abs(e.count - count)
 
     companion object {
         /**

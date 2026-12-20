@@ -32,9 +32,9 @@ import app.pakka.core.nlu.ClarifyReason
 import app.pakka.core.nlu.Clip
 import app.pakka.core.nlu.IntentGrammar
 import app.pakka.core.nlu.PlanBuilder
-import app.pakka.core.nlu.Routine
 import app.pakka.core.nlu.PlanContext
 import app.pakka.core.nlu.ReadBack
+import app.pakka.core.nlu.Routine
 import app.pakka.core.nlu.ToolCall
 import app.pakka.core.nlu.Understood
 import app.pakka.core.nlu.Validation
@@ -85,6 +85,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -188,6 +189,40 @@ class ActionRunner(
 
     /** When the yes came, in [elapsedMs]; set only while the dock asks (D2). */
     private val yesAt = MutableStateFlow<Long?>(null)
+
+    /** When Back (or 'Phir boliye') came during the read-back or the yes wait: say it again instead. */
+    private val backAt = MutableStateFlow<Long?>(null)
+
+    /** Back while listening: what was heard is dropped and the dock goes back to the clock. */
+    @Volatile
+    private var dropListen = false
+
+    /**
+     * Back or the swipe-back gesture on the dock, and the 'Phir boliye' pill. During the read-back or the yes wait the
+     * plan is dropped unsent and the dock listens again at once; while listening, the words are dropped and the clock
+     * comes back; on a result or the pictures, the clock comes back now. Elsewhere (sending, thinking) Back does
+     * nothing, so a command on its way is never cut in half. Returns whether it did something. Main thread.
+     */
+    fun back(): Boolean = when (_phase.value) {
+        DockPhase.READBACK, DockPhase.ASKING -> {
+            backAt.value = elapsedMs()
+            true
+        }
+        DockPhase.LISTENING -> {
+            dropListen = true
+            listener.endOfSpeech()
+            true
+        }
+        DockPhase.PICKING -> picked.compareAndSet(null, PickAnswer.Back)
+        DockPhase.RESULT -> synchronized(screenLock) {
+            if (_phase.value == DockPhase.RESULT) {
+                hold?.cancel()
+                toIdle()
+            }
+            true
+        }
+        else -> false
+    }
     private var hold: Job? = null
     private var receiptFade: Job? = null
 
@@ -280,6 +315,9 @@ class ActionRunner(
     private sealed interface PickAnswer {
         data class Chose(val p: Pick) : PickAnswer
         data object Press : PickAnswer
+
+        /** Back over the pictures: the clock again, with nothing said. */
+        data object Back : PickAnswer
     }
 
     private suspend fun run(r: ActionRequest) {
@@ -336,6 +374,7 @@ class ActionRunner(
         // D9: nothing could be controlled, so no earcon and no mic; only the setup line.
         if (nothingSetUp()) return setupNeeded(t)
         if (chup()) return chupTap(t)
+        dropListen = false
         show(DockPhase.LISTENING, DockUiState.Listening(4))
         voice.say(VoiceLines.earcon())
         // D3: the words heard so far, in Latin script, shown while listening. They arrive on the audio thread, and are
@@ -357,6 +396,13 @@ class ActionRunner(
         }
         // The mic is closed: the dock stops saying "Boliye" while the request is worked out (D-31). The words heard stay
         // until the read-back replaces them.
+        if (dropListen) {
+            // Back while listening: nothing heard is used, nothing is said, and it is not a miss.
+            dropListen = false
+            t.path = "back"
+            toIdle()
+            return
+        }
         val words = (heard as? ListenResult.Heard)?.let { grammar.latinLine(it.text).ifEmpty { null } } ?: shown.get()
         _ui.value = DockUiState.Listening(0, words)
 
@@ -431,7 +477,7 @@ class ActionRunner(
                 if (!isNight()) voice.say(VoiceLines.v04())
                 toIdle()
             }
-            PickAnswer.Press -> toIdle()
+            PickAnswer.Press, PickAnswer.Back -> toIdle()
             is PickAnswer.Chose -> {
                 if (choices.size > 1) {
                     misses.reset()
@@ -513,12 +559,17 @@ class ActionRunner(
         t.readback = readBack.joinToString(" ") { clipName(it) }
 
         yesAt.value = null
+        backAt.value = null
         show(DockPhase.READBACK, DockUiState.ReadBack(plan))
         voice.say(readBack)
+        if (backAt.value != null) return sayAgain(t)
         val window = ConfirmWindow(elapsedMs())
         show(DockPhase.ASKING, DockUiState.WaitingYes(plan))
         if (cameraThisRequest) display?.prepare()   // a yes late in the 10 s window still finds the camera settled
-        withTimeoutOrNull((window.deadlineMs - elapsedMs()).coerceAtLeast(0) + 1) { yesAt.first { it != null } }
+        withTimeoutOrNull((window.deadlineMs - elapsedMs()).coerceAtLeast(0) + 1) {
+            combine(yesAt, backAt) { y, b -> y != null || b != null }.first { it }
+        }
+        if (yesAt.value == null && backAt.value != null) return sayAgain(t)
         val yes = window.answer(yesAt.value, elapsedMs()) == true
         t.confirm = yes
         if (!yes) {
@@ -530,6 +581,17 @@ class ActionRunner(
             return
         }
         execute(plan, t)
+    }
+
+    /**
+     * Back or 'Phir boliye' instead of a yes: nothing is sent and nothing is said; the next request listens again at
+     * once (its earcon says the mic is open). A press can't count as a yes in between, since thinking ignores taps.
+     */
+    private fun sayAgain(t: TraceLine) {
+        t.confirm = false
+        t.path = "back"
+        show(DockPhase.THINKING, DockUiState.Listening(0))
+        requests.trySend(ActionRequest.Tap)
     }
 
     private suspend fun askModel(t: TraceLine, path: String, ask: suspend (Planner, String) -> List<ToolCall>?): Validation? {
@@ -964,7 +1026,8 @@ class ActionRunner(
     private suspend fun send(enc: AcEncoder, step: Step.AcSet, frame: IrPattern, t: TraceLine): OutcomeLevel? {
         val expected = expectedBeep(step, lastSent ?: lastConfirmed)
         val classifier = BeepClassifier(templates())
-        val verify = VerifyWindow()
+        // The window starts at the first copy's end; with two copies it runs on past the second one's answer too.
+        val verify = if (home().acCopies > 1) VerifyWindow(toMs = 1_200 + COPIES_EXTRA_MS) else VerifyWindow()
         var attempt = 0
         var level: OutcomeLevel
         while (true) {
@@ -992,6 +1055,10 @@ class ActionRunner(
                 val kinds = heard.mapNotNull { classifier.classify(it) }
                 val kind = if (expected != null && expected in kinds) expected else kinds.firstOrNull()
                 t.beepKind = kind
+                // Field tuning: each beep heard after the send, against the learned templates (no audio, no words).
+                Log.i(TAG, "beeps after send: " + heard.joinToString { e ->
+                    "+${(e.onsetNs - tx.endNs) / 1_000_000} ms ${e.freqHz} Hz ${e.durationMs} ms x${e.count} -> ${classifier.classify(e)}"
+                } + "; expected $expected; templates ${templates()}")
                 val shown = display?.read(tx.endNs + DISPLAY_AFTER_NS)
                 t.display(shown)
                 ev = Evidence(beep = kind, errorBeep = false, display = shown, soundChange = null)
@@ -1019,7 +1086,12 @@ class ActionRunner(
      * The frame [copies] times (FR-PAIR-9: 2 after a 3–4/5 placement check), each copy ≥ [COPY_GAP_MS] after the last
      * ended. Returns the last copy's timing (verification counts from its end), or null if none went out.
      */
+    /**
+     * Sends [copies] of the frame [COPY_GAP_MS] apart. Returns the first copy's timing (the AC may answer that one, so
+     * the beep window starts at its end), or the failure if the first one failed.
+     */
     private suspend fun transmitCopies(p: IrPattern, copies: Int, t: TraceLine): TxTiming? {
+        var first: TxTiming? = null
         var last: TxTiming? = null
         for (i in 0 until copies.coerceIn(1, 2)) {
             last?.let { prev ->
@@ -1027,12 +1099,13 @@ class ActionRunner(
                 if (waitMs > 0) delay(waitMs)
             }
             val tx = transmit(p)
-            if (tx == null || !tx.ok) return last ?: tx
+            if (tx == null || !tx.ok) return first ?: tx
             t.txStartMs += tx.startNs / 1_000_000
             t.txEndMs += tx.endNs / 1_000_000
+            if (first == null) first = tx
             last = tx
         }
-        return last
+        return first
     }
 
     // ---- pairing (A13) -------------------------------------------------------------------------------------------
@@ -1269,6 +1342,9 @@ class ActionRunner(
         const val TAG = "Runner"
         const val DISPLAY_AFTER_NS = 500_000_000L   // FR-VER-2: 0.5–3 s after the transmit
         const val COPY_GAP_MS = 100L
+
+        /** The second copy ends about this much after the first: [COPY_GAP_MS] plus an LG frame, rounded up. */
+        const val COPIES_EXTRA_MS = 250
         const val ALERT_WAIT_MS = 5_000L
         const val TEST_FAN_LEVEL = 2
 

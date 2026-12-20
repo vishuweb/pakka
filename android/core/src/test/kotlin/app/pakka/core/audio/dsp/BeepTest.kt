@@ -100,7 +100,8 @@ class BeepTest {
         assertTrue(t.matches(BeepEvent(0, 130, 2030, 1)))
         assertTrue(!t.matches(BeepEvent(0, 130, 2100, 1)))   // 5% off
         assertTrue(!t.matches(BeepEvent(0, 200, 2000, 1)))   // 67% longer
-        assertTrue(!t.matches(BeepEvent(0, 120, 2000, 2)))   // two pulses
+        assertTrue(t.matches(BeepEvent(0, 120, 2000, 2)))    // two pulses: two copies can make it beep twice
+        assertTrue(!t.matches(BeepEvent(0, 120, 2000, 3)))   // three pulses
     }
 
     @Test fun `a pattern no template knows is not classified`() =

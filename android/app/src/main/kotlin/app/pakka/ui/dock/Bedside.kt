@@ -127,6 +127,9 @@ object BedsideCopy {
     const val AGAIN = "Phir se" // Draft: Hindi review
     const val REMOTE = "Remote se kar lijiye" // Draft: Hindi review
 
+    /** Under "Haan": not this, say it again (Back does the same). */
+    const val SAY_AGAIN = "Phir boliye" // Draft: Hindi review
+
     /** D10: the power is back and the AC will run again ("chalega": nothing has seen it run yet), and how to stop it. */
     const val POWER_BACK = "Bijli aayi · AC wapas chalega" // Draft: Hindi review
     const val STOP_HINT = "Rokna ho to dabaiye" // Draft: Hindi review
@@ -457,8 +460,12 @@ object BedsideSizes {
     /** S7-4: upright in the demo, the "Simulated result" line under the result's words, kept from Sending on. */
     fun demoResultLineMm() = 1.5f + CAPTION_MM * LINE
 
-    /** Upright, the "Haan" pill and its hint, which wraps to two lines (P1-05). */
-    fun yesBlockMm() = GAP_MM + YES_PILL_MM + CAPTION_GAP_MM + 2 * captionHeightMm()
+    /** Upright, the "Haan" pill, its hint, which wraps to two lines (P1-05), and the 'Phir boliye' pill under them. */
+    fun yesBlockMm() = GAP_MM + YES_PILL_MM + CAPTION_GAP_MM + 2 * captionHeightMm() + CAPTION_GAP_MM + SAY_AGAIN_MM
+
+    /** The 'Phir boliye' pill: caption-size words in a thin outline, at least 48 dp tall with its padding. */
+    const val SAY_AGAIN_PAD_Y_MM = 2.5f
+    const val SAY_AGAIN_MM = 2 * SAY_AGAIN_PAD_Y_MM + CAPTION_MM * LINE
 
     /** D6: the 'Phir se' pill: its word, its glyph, its padding, and so its height (about 19 mm) and width (about 45 mm). */
     const val RETRY_TEXT_MM = 8f

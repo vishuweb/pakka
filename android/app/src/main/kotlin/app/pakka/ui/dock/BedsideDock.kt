@@ -64,6 +64,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -137,8 +138,9 @@ fun BedsideDock(
     onRetry: (() -> Unit)? = null,
     onPick: ((Pick) -> Unit)? = null,
     onBedtime: (() -> Unit)? = null,
+    onSayAgain: (() -> Unit)? = null,
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
-    val taps = DockTaps(onRetry, onPick, onBedtime)
+    val taps = DockTaps(onRetry, onPick, onBedtime, onSayAgain)
     val portrait = maxHeight >= maxWidth
     // The idle clock, and the setup screen that can stand in for it all day, move a little every minute, so nothing
     // burns into an OLED panel left on all day. The step glides over 1 s while the same screen stays up, and snaps
@@ -206,7 +208,12 @@ fun BedsideDock(
  * pill (D6), the pictures (D5) and the bedtime tile (D11). Null where there is none to take it (the states gallery), so
  * a tap there is the talk area's.
  */
-private class DockTaps(val onRetry: (() -> Unit)?, val onPick: ((Pick) -> Unit)?, val onBedtime: (() -> Unit)?)
+private class DockTaps(
+    val onRetry: (() -> Unit)?,
+    val onPick: ((Pick) -> Unit)?,
+    val onBedtime: (() -> Unit)?,
+    val onSayAgain: (() -> Unit)? = null,
+)
 
 /** Demo mode is on: a result then leaves in the same frame as its "Simulated result" label ([leavesAtOnce]). */
 private val LocalDemo = staticCompositionLocalOf { false }
@@ -284,7 +291,7 @@ private fun Portrait(
                                 Spacer(Modifier.height(mm(3f)))
                                 Chips(shown.chips, p, stagger = true, night = night)
                             }
-                            YesBlock(shown, p, night, pressed == Press.YES_PILL)
+                            YesBlock(shown, p, night, pressed == Press.YES_PILL, taps.onSayAgain)
                         }
                     }
                     // D6: under a failure, 'Phir se' and then the remote line. In the demo, "Simulated result" right under
@@ -397,6 +404,7 @@ private fun Landscape(
                 ) {
                     YesPillIn(s.yes, p, night, pressed == Press.YES_PILL, Modifier.align(Alignment.CenterVertically))
                     HintIn(s, p, Modifier.align(Alignment.CenterVertically))
+                    SayAgainIn(s.yes, p, taps.onSayAgain, Modifier.align(Alignment.CenterVertically))
                 }
             }
         }
@@ -439,11 +447,34 @@ private fun PlanRows(state: PlanRowsState, content: @Composable (BedsideView) ->
  * pill and its line appear where they will sit.
  */
 @Composable
-private fun YesBlock(v: BedsideView, p: BedsidePalette, night: Boolean, pressed: Boolean) =
+private fun YesBlock(v: BedsideView, p: BedsidePalette, night: Boolean, pressed: Boolean, onSayAgain: (() -> Unit)?) =
     Column(Modifier.height(mm(BedsideSizes.yesBlockMm())), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(mm(GAP_MM)))
         YesPillIn(v.yes, p, night, pressed)
         HintIn(v, p, Modifier.padding(top = mm(CAPTION_GAP_MM)))
+        SayAgainIn(v.yes, p, onSayAgain, Modifier.padding(top = mm(CAPTION_GAP_MM)))
+    }
+
+/**
+ * 'Phir boliye' under "Haan" (owner, 20 Dec): the request was heard wrong, so say it again. A thin outline in the text
+ * colour, never the yes colour, so it reads as the other choice; it takes its own tap ([onSayAgain]), and Back does the
+ * same. TalkBack reads "Phir boliye, button". It comes with "Haan" and goes with it.
+ */
+@Composable
+private fun SayAgainIn(shown: Boolean, p: BedsidePalette, onSayAgain: (() -> Unit)?, modifier: Modifier = Modifier) =
+    AnimatedVisibility(shown && onSayAgain != null, modifier, enter = PakkaMotion.reveal(200), exit = fadeOut(tween(PLAN_EXIT_MS)), label = "sayAgain") {
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(percent = 50))
+                .then(if (onSayAgain == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onSayAgain))
+                .border(mm(0.4f), p.muted, RoundedCornerShape(percent = 50))
+                .padding(horizontal = mm(5f), vertical = mm(BedsideSizes.SAY_AGAIN_PAD_Y_MM)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(mm(2f)),
+        ) {
+            Canvas(Modifier.size(mm(BedsideSizes.CAPTION_MM))) { drawState(StateGlyph.MIC, p.text) }
+            BasicText(BedsideCopy.SAY_AGAIN, style = mmText(BedsideSizes.CAPTION_MM, p.text), maxLines = 1, softWrap = false)
+        }
     }
 
 /**
