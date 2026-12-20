@@ -139,8 +139,9 @@ fun BedsideDock(
     onPick: ((Pick) -> Unit)? = null,
     onBedtime: (() -> Unit)? = null,
     onSayAgain: (() -> Unit)? = null,
+    onChanged: (() -> Unit)? = null,
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
-    val taps = DockTaps(onRetry, onPick, onBedtime, onSayAgain)
+    val taps = DockTaps(onRetry, onPick, onBedtime, onSayAgain, onChanged)
     val portrait = maxHeight >= maxWidth
     // The idle clock, and the setup screen that can stand in for it all day, move a little every minute, so nothing
     // burns into an OLED panel left on all day. The step glides over 1 s while the same screen stays up, and snaps
@@ -213,6 +214,7 @@ private class DockTaps(
     val onPick: ((Pick) -> Unit)?,
     val onBedtime: (() -> Unit)?,
     val onSayAgain: (() -> Unit)? = null,
+    val onChanged: (() -> Unit)? = null,
 )
 
 /** Demo mode is on: a result then leaves in the same frame as its "Simulated result" label ([leavesAtOnce]). */
@@ -298,7 +300,7 @@ private fun Portrait(
                     // them, its line kept from Sending on and outside every animation (S7-4).
                     if (v.reserve.resultLine) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         ResultLine(v, p, night, wMm) { s ->
-                            RetryIn(s.retry, p, night, taps.onRetry)
+                            RetryIn(s.retry, p, night, taps.onRetry, taps.onChanged)
                             Hint(s, p)
                         }
                         if (LocalDemo.current) DemoResultLine(demoLabel, p)
@@ -390,7 +392,7 @@ private fun Landscape(
                     BedtimeTileIn(v.bedtime, p, taps.onBedtime, BedsideSizes.TILE_ABOVE_MM)
                 } else {
                     HeroBox(v, p, night, pressed, nowMs, taps, Modifier.weight(1f, fill = false).fillMaxWidth())
-                    RetryIn(v.retry, p, night, taps.onRetry)
+                    RetryIn(v.retry, p, night, taps.onRetry, taps.onChanged)
                 }
             }
         }
@@ -472,10 +474,31 @@ private fun SayAgainIn(shown: Boolean, p: BedsidePalette, onSayAgain: (() -> Uni
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(mm(2f)),
         ) {
-            Canvas(Modifier.size(mm(BedsideSizes.CAPTION_MM))) { drawState(StateGlyph.MIC, p.text) }
-            BasicText(BedsideCopy.SAY_AGAIN, style = mmText(BedsideSizes.CAPTION_MM, p.text), maxLines = 1, softWrap = false)
+            OutlinePillBody(BedsideCopy.SAY_AGAIN, StateGlyph.MIC, p)
         }
     }
+
+/**
+ * 'AC badal gaya' under 'Phir se' (owner, 20 Dec): the parent saw the AC change though Pakka heard no beep. The same
+ * thin outline as 'Phir boliye': a choice, never the yes colour, never a tick. TalkBack reads "AC badal gaya, button".
+ */
+@Composable
+private fun OutlinePill(text: String, glyph: StateGlyph, p: BedsidePalette, onClick: () -> Unit) =
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .clickable(role = Role.Button, onClick = onClick)
+            .border(mm(0.4f), p.muted, RoundedCornerShape(percent = 50))
+            .padding(horizontal = mm(5f), vertical = mm(BedsideSizes.SAY_AGAIN_PAD_Y_MM)),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(mm(2f)),
+    ) { OutlinePillBody(text, glyph, p) }
+
+@Composable
+private fun OutlinePillBody(text: String, glyph: StateGlyph, p: BedsidePalette) {
+    Canvas(Modifier.size(mm(BedsideSizes.CAPTION_MM))) { drawState(glyph, p.text) }
+    BasicText(text, style = mmText(BedsideSizes.CAPTION_MM, p.text), maxLines = 1, softWrap = false)
+}
 
 /**
  * P1-08: the pill comes in gently: a fade, and by day a small settle from 92%. It keeps its flat colour and its press
@@ -968,7 +991,7 @@ private fun YesPill(p: BedsidePalette, pressed: Boolean, modifier: Modifier = Mo
  * ([retryDelay]), or whole at once when the same screen is built again or animations are off; it never pulses.
  */
 @Composable
-private fun RetryIn(shown: Boolean, p: BedsidePalette, night: Boolean, onRetry: (() -> Unit)?) {
+private fun RetryIn(shown: Boolean, p: BedsidePalette, night: Boolean, onRetry: (() -> Unit)?, onChanged: (() -> Unit)? = null) {
     // Asked only while shown, so a screen without the pill never uses up its first appearance.
     val finished = shown && startsFinished(LocalAnimationsOn.current, !LocalFirstTime.current(RETRY_SLOT))
     val st = remember { MutableTransitionState(finished) }
@@ -977,6 +1000,10 @@ private fun RetryIn(shown: Boolean, p: BedsidePalette, night: Boolean, onRetry: 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(mm(GAP_MM)))
             RetryPill(p, onRetry)
+            if (onChanged != null) {
+                Spacer(Modifier.height(mm(CAPTION_GAP_MM)))
+                OutlinePill(BedsideCopy.CHANGED, StateGlyph.OUTLINED_ARROW, p, onChanged)
+            }
         }
     }
 }

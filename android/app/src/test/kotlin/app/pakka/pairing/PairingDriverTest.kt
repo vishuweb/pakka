@@ -57,10 +57,10 @@ class PairingDriverTest {
      */
     private fun TestScope.rig(
         seed: Int, hidden: VirtualAc.Hidden, display: ((VirtualAc) -> DisplaySource)? = null,
-        paced: Boolean = false, missConfirms: Set<Int> = emptySet(),
+        paced: Boolean = false, missConfirms: Set<Int> = emptySet(), delayMs: LongRange = 100L..600L,
     ): Rig {
         val clockNs = { testScheduler.currentTime * 1_000_000L }
-        val ac = VirtualAc(Encoders.byId("LG"), backgroundScope, clock = clockNs, rng = Random(seed))
+        val ac = VirtualAc(Encoders.byId("LG"), backgroundScope, clock = clockNs, rng = Random(seed), hiddenDelayMs = delayMs)
         ac.hide(hidden)
         val port = DemoIrPort(ac, clock = clockNs, pause = {})
         val announced = ArrayList<Int>()
@@ -89,6 +89,22 @@ class PairingDriverTest {
             val o = r.driver.pair(brandHint = null, acWasOn = false)
             val paired = assertIs<PairingResult.Paired>(o.result, "run $seed: ${o.result}")
             assertEquals(r.ac.answering!!.id, paired.id, "run $seed")
+        }
+    }
+
+    /** The LG (20 Dec, raw audio) beeps 0-50 ms after the transmit call returns: pairing has to hear that beep. */
+    @Test
+    fun anAcThatBeepsAtOnceIsPairedAndPassesThePlacementCheck() = runTest {
+        repeat(5) { seed ->
+            val r = rig(seed, VirtualAc.Hidden.Random, paced = true, delayMs = 5L..30L)
+            val o = r.driver.pair(brandHint = null, acWasOn = false)
+            val paired = assertIs<PairingResult.Paired>(o.result, "run $seed: ${o.result}")
+            assertEquals(r.ac.answering!!.id, paired.id, "run $seed")
+            assertEquals(OutcomeLevel.ACKNOWLEDGED, o.confirm, "run $seed")
+            assertEquals(PlacementResult(5, 5), o.placement, "run $seed")
+            for (k in listOf(BeepKind.SET, BeepKind.START, BeepKind.STOP)) {
+                assertEquals(VirtualAc.TEMPLATES.getValue(k).freqHz, o.templates[k]?.freqHz, "run $seed: $k learned from the AC's beep")
+            }
         }
     }
 

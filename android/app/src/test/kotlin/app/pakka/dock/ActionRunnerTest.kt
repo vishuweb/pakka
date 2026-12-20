@@ -166,6 +166,8 @@ class ActionRunnerTest {
         var bedtimeTile: Boolean = false,
         /** The AC's learned beeps; none means no beep can confirm a send (SENT at best). */
         templates: Map<BeepKind, BeepTemplate> = VirtualAc.TEMPLATES,
+        /** When the AC's beep starts, after the transmit call returns. */
+        beepAfterSendMs: Int = 300,
     ) {
         /** TV sound levels (dBFS) for each mic window, in order; null once they run out (no mic). */
         val levels = ArrayDeque(levels)
@@ -178,7 +180,7 @@ class ActionRunnerTest {
         val port = FakeIrPort()
 
         /** The AC's beep for the last frame: off gives the long beep, the first frame (AC was off) beep-beep, then beep. */
-        val beeps = SynthBeeps(answers, kind = {
+        val beeps = SynthBeeps(answers, delayMs = 50 + beepAfterSendMs, kind = {   // the window opens 50 ms (ActionRunner.EARLY_MS) before the call returns
             when {
                 port.sent.last() == lg.discreteOff -> BeepKind.STOP
                 port.sent.count { it != lg.discreteOff } == 1 && port.sent.size == 1 -> BeepKind.START
@@ -855,6 +857,58 @@ class ActionRunnerTest {
         assertTrue("\"path\":\"retry\"" in r.trace[1], r.trace[1])
         assertTrue("\"confirm\":true" in r.trace[1], r.trace[1])
         assertTrue(DockUiState.Failed(DeviceGlyph.AC) in r.states.drop(shown), "${r.states}")
+    }
+
+    @Test
+    fun acChangedAfterAFailureSendsNothingAndShowsTheParentsWordNotABeep() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30), answers = false)
+        r.yesAfterAsking(this)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        assertEquals(DockUiState.Failed(DeviceGlyph.AC), r.runner.ui.value)
+        r.runner.submit(ActionRequest.Seen)
+        r.done(2)
+        assertEquals(2, r.port.sent.size, "nothing more is sent")
+        assertEquals(DockUiState.SentUnconfirmed(DeviceGlyph.AC, 26, seen = true), r.runner.ui.value)
+        assertEquals(VoiceLines.seen(), r.voice.said.last())
+        assertTrue("\"path\":\"seen\"" in r.trace[1], r.trace[1])
+        assertTrue("\"verify\":null" in r.trace[1], r.trace[1])
+    }
+
+    /** The LG (20 Dec, raw audio): its beep starts 0-50 ms after the transmit call returns. */
+    @Test
+    fun aBeepThatStartsRightAfterTheSendCounts() = runTest {
+        for (ms in listOf(2, 15, 45)) {
+            val r = Rig(this, LocalTime.of(21, 30), beepAfterSendMs = ms)
+            r.yesAfterAsking(this)
+            r.runner.submit(ActionRequest.Tap)
+            r.done(1)
+            assertTrue("\"verify\":\"ACKNOWLEDGED\"" in r.trace[0], "$ms ms: ${r.trace[0]}")
+            assertEquals(1, r.port.sent.size, "$ms ms: no retry")
+        }
+    }
+
+    @Test
+    fun aSecondAcChangedTapLeavesTheParentsWordOnScreen() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30), answers = false)
+        r.yesAfterAsking(this)
+        r.runner.submit(ActionRequest.Tap)
+        r.done(1)
+        r.runner.submit(ActionRequest.Seen)
+        r.done(2)
+        r.runner.submit(ActionRequest.Seen)
+        r.done(3)
+        assertEquals(DockUiState.SentUnconfirmed(DeviceGlyph.AC, 26, seen = true), r.runner.ui.value)
+        assertEquals(1, r.voice.said.count { it == VoiceLines.seen() })
+    }
+
+    @Test
+    fun acChangedWithTheFailureGoneDoesNothing() = runTest {
+        val r = Rig(this, LocalTime.of(21, 30))
+        r.runner.submit(ActionRequest.Seen)
+        r.done(1)
+        assertTrue(r.port.sent.isEmpty())
+        assertTrue(r.voice.said.isEmpty(), "${r.voice.said}")
     }
 
     @Test

@@ -16,6 +16,12 @@ sealed interface ActionRequest {
     /** D6: 'Phir se' on the Failed screen: the AC step that just failed, read back again for a yes. */
     data object Retry : ActionRequest
 
+    /**
+     * 'AC badal gaya' on the Failed screen (owner, 20 Dec): the parent saw the AC change although Pakka heard no beep.
+     * Nothing is sent; the dock takes the parent's word for the AC's state and says so, never as a beep or a reading.
+     */
+    data object Seen : ActionRequest
+
     /** D11: the bedtime tile: the bedtime plan through the same read-back and yes, with no mic. */
     data object Bedtime : ActionRequest
 

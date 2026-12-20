@@ -15,11 +15,28 @@ class BeepClassifier(learned: Map<BeepKind, BeepTemplate>) {
     val templates: Map<BeepKind, BeepTemplate> = settled(learned)
 
     /**
+     * The AC's one buzzer tone, when every template shares it (within [SAME]); null when the kinds sound different.
+     * On such an AC the length and the number of pulses vary from beep to beep (the LG, 20 Dec: 43-196 ms, 1-5
+     * pulses at 3.93 kHz, right after sends it obeyed), so they can't tell the kinds apart.
+     */
+    val oneTone: Int? = templates.values.takeIf { it.size >= 2 }?.let { t ->
+        val lo = t.minOf { it.freqHz }
+        val hi = t.maxOf { it.freqHz }
+        if (rel(lo, hi) <= SAME) (lo + hi) / 2 else null
+    }
+
+    /**
      * The kind [e] matches; [expected] wins whenever it matches at all. On the LG every beep had one tone and lengths
      * of 43-146 ms, so a long "set" beep sat nearer the 262 ms STOP than the 90 ms START, and a right answer was read
      * as the wrong way round (20 Dec).
      */
     fun classify(e: BeepEvent, expected: BeepKind? = null): BeepKind? {
+        // One buzzer: a beep at its tone right after the send says the AC received the command, whatever its length or
+        // pulses; it is named as the kind the command expects (the beep can't tell the kinds apart on such an AC).
+        val tone = oneTone
+        if (tone != null && expected != null && expected in templates) {
+            return if (rel(e.freqHz, tone) <= FREQ_TOL && e.durationMs in ONE_TONE_MS && e.count in 1..ONE_TONE_PULSES) expected else null
+        }
         val fits = templates.entries.filter { it.value.matches(e, FREQ_TOL, DUR_TOL) }
         if (expected != null && fits.any { it.key == expected }) return expected
         return fits.minByOrNull { it.value.distance(e) }?.key
@@ -28,6 +45,10 @@ class BeepClassifier(learned: Map<BeepKind, BeepTemplate>) {
     companion object {
         const val FREQ_TOL = 0.03
         const val DUR_TOL = 0.75
+
+        /** One buzzer: a beep's length and pulses that still count (a click is shorter; a long stop beep, 0.5 s on the virtual AC, still counts). */
+        val ONE_TONE_MS = 30..1_500
+        const val ONE_TONE_PULSES = 6
 
         /** Templates closer than this in tone are one buzzer; one further than [APART] from both was learned wrong. */
         private const val SAME = 0.03

@@ -33,6 +33,8 @@ class VirtualAc(
     private val rng: Random = Random.Default,
     private val families: List<AcEncoder> = Encoders.all,
     private val play: suspend (BeepEvent) -> Unit = {},
+    /** When a hidden-family AC beeps after the frame ends (a real LG beeps within 50 ms). */
+    private val hiddenDelayMs: LongRange = 100L..600L,
 ) {
     /** Which family the AC answers (A13 pairs against [Hidden]). */
     sealed interface Hidden {
@@ -89,7 +91,7 @@ class VirtualAc(
                 !before.power -> BeepKind.START
                 else -> BeepKind.SET
             }
-            val delayMs = if (hidden) rng.nextLong(100, 601) else BEEP_DELAY_MS
+            val delayMs = if (hidden) rng.nextLong(hiddenDelayMs.first, hiddenDelayMs.last + 1) else BEEP_DELAY_MS
             val t = TEMPLATES.getValue(kind)
             event = BeepEvent(endNs + delayMs * 1_000_000L, t.durationMs, t.freqHz, t.count)
             _state.value = after

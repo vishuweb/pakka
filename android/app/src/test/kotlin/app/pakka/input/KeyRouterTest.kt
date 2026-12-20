@@ -53,6 +53,21 @@ class KeyRouterTest {
         assertEquals(listOf(TapAction.START_LISTEN), actions)
     }
 
+    @Test
+    fun acChangedActsOnlyOnAResultElseItIsATalkAreaTap() {
+        var seen = 0
+        val r = KeyRouter(TapGate(), { phase }, { actions += it }, { now }, onSeen = { seen++ })
+        phase = DockPhase.RESULT
+        assertTrue(r.onChanged())
+        assertEquals(1, seen)
+        assertEquals(emptyList(), actions)
+        phase = DockPhase.IDLE
+        now += 2_000
+        r.onChanged()
+        assertEquals(1, seen)
+        assertEquals(listOf(TapAction.START_LISTEN), actions)
+    }
+
     /** G6: off the dock, Back reaches the screen (it does what the screen's back arrow does); on the dock it is still consumed. */
     @Test
     fun backIsPassedToTheScreenOffTheDock() {

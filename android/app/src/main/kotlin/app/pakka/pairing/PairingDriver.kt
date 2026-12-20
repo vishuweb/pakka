@@ -246,11 +246,12 @@ class PairingDriver(
         return Heard(ends, heard)
     }
 
-    /** One frame and the beeps in the window after it (the verify window, 80–1200 ms, covers the pairing one). */
+    /** One frame and the beeps in [verify] after it (-50 to 1200 ms, which covers the pairing window). */
     private suspend fun sendOne(p: IrPattern, log: Log, gapMs: Long = SweepScheduler.MIN_GAP_MS.toLong()): Pair<Long?, List<BeepEvent>> {
         beeps.arm()
         val tx = transmit(p, log, gapMs) ?: return null to beeps.beeps(now(), 0)
-        return tx.endNs to beeps.beeps(tx.endNs, VerifyWindow().toMs.toLong())
+        val opens = tx.endNs + verify.fromMs * 1_000_000L
+        return tx.endNs to beeps.beeps(opens, (verify.toMs - verify.fromMs).toLong())
     }
 
     private suspend fun transmit(p: IrPattern, log: Log, gapMs: Long): TxTiming? {
@@ -274,7 +275,7 @@ class PairingDriver(
         _progress.value = PairingProgress.Restoring
         val frame = if (acWasOn) enc.encode(AcState.COMFORT) else enc.discreteOff ?: enc.encode(AcState.COMFORT.copy(power = false))
         val (end, heard) = sendOne(frame, log)
-        if (!acWasOn && end != null) stop += heard.filter { VerifyWindow().contains(end, it.onsetNs) }.take(1)
+        if (!acWasOn && end != null) stop += heard.filter { verify.contains(end, it.onsetNs) }.take(1)
     }
 
     /** FR-PAIR-9: 5 sends of the paired state, 25 and 26 °C in turn, ≥ [placementGapMs] apart. */
@@ -289,7 +290,7 @@ class PairingDriver(
             announce()
             val temp = if (i % 2 == 0) AcState.COMFORT.tempC - 1 else AcState.COMFORT.tempC
             val (end, beepsHeard) = sendOne(enc.encode(AcState.COMFORT.copy(tempC = temp)), log, placementGapMs)
-            val acked = if (end == null) emptyList() else beepsHeard.filter { VerifyWindow().contains(end, it.onsetNs) }
+            val acked = if (end == null) emptyList() else beepsHeard.filter { verify.contains(end, it.onsetNs) }
             if (acked.isNotEmpty()) {
                 heard++
                 (if (on) set else start) += acked.first()
@@ -298,6 +299,9 @@ class PairingDriver(
         }
         return PlacementResult(heard, PLACEMENT_SENDS)
     }
+
+    /** A beep after a single send: from 50 ms before the transmit call returns (a real LG beeps that soon). */
+    private val verify = VerifyWindow(fromMs = -VerifyWindow.EARLY_MS)
 
     private fun lowNs() = (window.fromMs - window.slackMs) * 1_000_000L
     private fun highNs() = (window.toMs + window.slackMs) * 1_000_000L

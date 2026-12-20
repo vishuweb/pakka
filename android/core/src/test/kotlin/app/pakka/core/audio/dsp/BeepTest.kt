@@ -168,7 +168,34 @@ class BeepTest {
         val c = BeepClassifier(lgLearned)
         assertEquals(BeepKind.START, c.classify(BeepEvent(0, 143, 3934, 1), expected = BeepKind.START))
         assertEquals(BeepKind.SET, c.classify(BeepEvent(0, 146, 3935, 2), expected = BeepKind.SET))
-        assertEquals(BeepKind.STOP, c.classify(BeepEvent(0, 262, 3934, 1), expected = BeepKind.SET), "too long for SET: still STOP")
+        assertEquals(BeepKind.SET, c.classify(BeepEvent(0, 262, 3934, 1), expected = BeepKind.SET), "one buzzer: its length can't name the kind")
         assertNull(c.classify(BeepEvent(0, 125, 2824, 2), expected = BeepKind.STOP), "not the AC's tone")
+    }
+
+    // ---- one buzzer: the LG's beeps while filming (20 Dec, 17:44-17:47), all after sends the AC obeyed ------------
+
+    @Test fun `on a one-tone AC any beep at its tone is the expected kind, whatever its length or pulses`() {
+        val c = BeepClassifier(lgLearned)
+        assertEquals(3896, c.oneTone)
+        for (e in listOf(BeepEvent(0, 196, 3935, 2), BeepEvent(0, 119, 3933, 5), BeepEvent(0, 96, 3932, 5), BeepEvent(0, 124, 3933, 1))) {
+            assertEquals(BeepKind.SET, c.classify(e, BeepKind.SET), "$e")
+            assertEquals(BeepKind.STOP, c.classify(e, BeepKind.STOP), "$e")
+        }
+    }
+
+    @Test fun `on a one-tone AC other sounds still do not count`() {
+        val c = BeepClassifier(lgLearned)
+        for (e in listOf(BeepEvent(0, 46, 2582, 1), BeepEvent(0, 83, 5085, 1), BeepEvent(0, 88, 2711, 2), BeepEvent(0, 31, 1069, 2),
+            BeepEvent(0, 20, 3933, 1), BeepEvent(0, 1_900, 3933, 1), BeepEvent(0, 100, 3933, 8))) {
+            assertNull(c.classify(e, BeepKind.SET), "$e")
+        }
+    }
+
+    @Test fun `templates with different tones keep matching by kind`() {
+        val spread = mapOf(BeepKind.SET to BeepTemplate(2000, 60, 1), BeepKind.START to BeepTemplate(3000, 90, 2), BeepKind.STOP to BeepTemplate(4000, 250, 1))
+        val c = BeepClassifier(spread)
+        assertNull(c.oneTone)
+        assertEquals(BeepKind.STOP, c.classify(BeepEvent(0, 250, 4000, 1), BeepKind.SET), "STOP's tone: STOP, not the expected SET")
+        assertNull(c.classify(BeepEvent(0, 100, 3500, 1), BeepKind.SET))
     }
 }

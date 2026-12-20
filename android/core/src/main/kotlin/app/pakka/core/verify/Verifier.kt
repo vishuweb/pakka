@@ -87,4 +87,12 @@ data class VerifyWindow(val fromMs: Int = 80, val toMs: Int = 1_200) {
         val d = onsetNs - txEndNs
         return d >= fromMs * 1_000_000L && d <= toMs * 1_000_000L
     }
+
+    companion object {
+        /**
+         * How long before the transmit call returns a beep may start. The call returns about 20 ms after the IR ends,
+         * and a real LG beeps 0-50 ms after the call returns (raw audio, 20 Dec): the 80 ms floor dropped 7 of 9.
+         */
+        const val EARLY_MS = 50
+    }
 }

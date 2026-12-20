@@ -36,7 +36,8 @@ sealed interface DockUiState {
     data class Verified(val value: Int) : DockUiState
 
     /** [level]: fan pips, or the AC setpoint, sent but not confirmed. */
-    data class SentUnconfirmed(val device: DeviceGlyph, val level: Int?) : DockUiState
+    /** [seen]: not heard, but the parent said the AC changed ('AC badal gaya' on a failure). */
+    data class SentUnconfirmed(val device: DeviceGlyph, val level: Int?, val seen: Boolean = false) : DockUiState
 
     data class Failed(val device: DeviceGlyph) : DockUiState
 
