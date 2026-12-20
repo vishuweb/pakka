@@ -33,7 +33,7 @@ object PairingEta {
 
     private val frameMs = Encoders.all.maxOf { it.frameMs }.toLong()
     private val listenMs = Window().let { it.toMs + it.slackMs }.toLong()
-    private val verifyMs = VerifyWindow().toMs.toLong()
+    private val verifyMs = (VerifyWindow().toMs + VerifyWindow.EARLY_MS).toLong()
 
     /** Every family's frame once, each after a gap, then the beep window after the last. */
     val SWEEP_MS = ANNOUNCE_MS + MIC_MS + Encoders.all.size * (frameMs + SweepScheduler.MIN_GAP_MS) + listenMs

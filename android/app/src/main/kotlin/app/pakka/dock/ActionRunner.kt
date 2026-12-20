@@ -341,8 +341,8 @@ class ActionRunner(
                 } else {
                     tap(t)
                 }
-                // With the Failed screen gone there is nothing to agree with: back to the clock.
-                ActionRequest.Seen -> if (retry != null) seen(retry, t) else toIdle()
+                // With the Failed screen gone there is nothing to agree with; a second tap leaves the screen as it is.
+                ActionRequest.Seen -> if (retry != null) seen(retry, t) else t.path = "seen:none"
                 ActionRequest.Bedtime -> bedtime(t)
                 ActionRequest.OffTime -> offTime(t)
                 is ActionRequest.Typed -> typed(r, t)
@@ -1048,8 +1048,11 @@ class ActionRunner(
     private suspend fun send(enc: AcEncoder, step: Step.AcSet, frame: IrPattern, t: TraceLine): OutcomeLevel? {
         val expected = expectedBeep(step, lastSent ?: lastConfirmed)
         val classifier = BeepClassifier(templates())
-        // The window starts at the first copy's end; with two copies it runs on past the second one's answer too.
-        val verify = if (home().acCopies > 1) VerifyWindow(toMs = 1_200 + COPIES_EXTRA_MS) else VerifyWindow()
+        // The window opens [EARLY_MS] before the first copy's transmit call returns and runs [LATE_BEEP_MS] after it.
+        // Raw audio of 9 sends to the LG (20 Dec) had its beep in every one, starting 0-50 ms after the call returned
+        // (the IR itself ends about 20 ms before that); FR-VER-1's 80 ms floor threw 7 of the 9 away. A late answer
+        // came up to 1.43 s after a send.
+        val verify = VerifyWindow(fromMs = -EARLY_MS, toMs = LATE_BEEP_MS + if (home().acCopies > 1) COPIES_EXTRA_MS else 0)
         var attempt = 0
         var level: OutcomeLevel
         while (true) {
@@ -1072,7 +1075,8 @@ class ActionRunner(
                 ev = Evidence(beep = null, errorBeep = false, display = null, soundChange = null)
                 level = OutcomeLevel.SENT
             } else {
-                val heard = beeps.beeps(tx.endNs, verify.toMs.toLong()).filter { verify.contains(tx.endNs, it.onsetNs) }
+                val opens = tx.endNs - EARLY_MS * 1_000_000L
+                val heard = beeps.beeps(opens, (verify.toMs + EARLY_MS).toLong()).filter { verify.contains(tx.endNs, it.onsetNs) }
                 heard.forEach { t.beepDelayMs += ((it.onsetNs - tx.endNs) / 1_000_000).toInt() }
                 val kinds = heard.mapNotNull { classifier.classify(it, expected) }
                 val kind = if (expected != null && expected in kinds) expected else kinds.firstOrNull()
@@ -1367,6 +1371,15 @@ class ActionRunner(
 
         /** The second copy ends about this much after the first: [COPY_GAP_MS] plus an LG frame, rounded up. */
         const val COPIES_EXTRA_MS = 250
+
+        /** How long after a send a beep still counts (FR-VER-1 said 1.2 s; the first real AC needed more). */
+        const val LATE_BEEP_MS = 2_000
+
+        /**
+         * How long before the transmit call returns a beep may start: the call returns about 20 ms after the IR ends,
+         * and the LG answers at once (FR-VER-1's 80 ms floor was too late for it). Never before the frame was sent.
+         */
+        const val EARLY_MS = VerifyWindow.EARLY_MS
         const val ALERT_WAIT_MS = 5_000L
         const val TEST_FAN_LEVEL = 2
 

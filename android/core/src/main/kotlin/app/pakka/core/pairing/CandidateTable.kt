@@ -12,8 +12,11 @@ data class Candidate(val id: String, val encoder: AcEncoder, val frameMs: Int, v
  */
 data class BeepRates(val miss: Double = 0.10, val falsePerSec: Double = 0.014, val groupFalse: Double = 0.05)
 
-/** Where a candidate's beep may start after its frame ends: [fromMs, toMs] ms, widened by [slackMs] each side. */
-data class Window(val fromMs: Int = 100, val toMs: Int = 600, val slackMs: Int = 40)
+/**
+ * Where a candidate's beep may start after its frame ends: [fromMs, toMs] ms, widened by [slackMs] each side. The
+ * low end is 50 ms before the transmit call returns (VerifyWindow.EARLY_MS): a real LG beeps within 50 ms of it.
+ */
+data class Window(val fromMs: Int = -10, val toMs: Int = 600, val slackMs: Int = 40)
 
 object CandidateTable {
     /** How much more likely a family of the brand the child picked is, before any probe. */

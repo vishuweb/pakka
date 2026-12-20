@@ -40,12 +40,13 @@ class PosteriorTest {
     }
 
     @Test
-    fun theWindowIsHundredToSixHundredMsWithFortyMsSlack() {
+    fun theWindowIsMinusTenToSixHundredMsWithFortyMsSlack() {
         val w = Window()
         val e = mapOf("a" to 0L)
-        assertTrue(SweepScorer.score(e, listOf(60 * MS), w).getValue("a"))
+        assertTrue(SweepScorer.score(e, listOf(-50 * MS), w).getValue("a"))
+        assertTrue(SweepScorer.score(e, listOf(15 * MS), w).getValue("a"), "a real LG beeps within 50 ms")
         assertTrue(SweepScorer.score(e, listOf(640 * MS), w).getValue("a"))
-        assertFalse(SweepScorer.score(e, listOf(60 * MS - 1), w).getValue("a"))
+        assertFalse(SweepScorer.score(e, listOf(-50 * MS - 1), w).getValue("a"))
         assertFalse(SweepScorer.score(e, listOf(640 * MS + 1), w).getValue("a"))
         assertFalse(SweepScorer.score(e, emptyList(), w).getValue("a"))
     }
