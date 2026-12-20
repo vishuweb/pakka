@@ -130,4 +130,37 @@ class BeepTest {
         Synth.frames(Synth.silence(200)).forEach { m.feed(it) }
         assertEquals(LevelMeter.FLOOR_DB, m.dbfs())
     }
+
+    // ---- the first real AC (LG, 20 Dec): what the phone logged ------------------------------------------------------
+
+    private val lgLearned = mapOf(
+        BeepKind.SET to BeepTemplate(1603, 55, 1),     // learned from Pakka's own announcement
+        BeepKind.START to BeepTemplate(3858, 90, 1),
+        BeepKind.STOP to BeepTemplate(3934, 262, 1),
+    )
+
+    @Test fun `a template far from the two that agree takes their tone`() {
+        val t = BeepClassifier.settled(lgLearned)
+        assertEquals(BeepTemplate(3896, 90, 1), t[BeepKind.SET])
+        assertEquals(lgLearned[BeepKind.START], t[BeepKind.START])
+        assertEquals(lgLearned[BeepKind.STOP], t[BeepKind.STOP])
+    }
+
+    @Test fun `templates that do not show one odd tone are left as learned`() {
+        val spread = mapOf(BeepKind.SET to BeepTemplate(2000, 60, 1), BeepKind.START to BeepTemplate(3000, 90, 2), BeepKind.STOP to BeepTemplate(4000, 250, 1))
+        assertEquals(spread, BeepClassifier.settled(spread))
+        val two = mapOf(BeepKind.SET to BeepTemplate(1600, 60, 1), BeepKind.START to BeepTemplate(3900, 90, 1))
+        assertEquals(two, BeepClassifier.settled(two))
+    }
+
+    @Test fun `the LG's logged beeps are named and the other sounds are not`() {
+        val c = BeepClassifier(lgLearned)
+        for (e in listOf(BeepEvent(0, 97, 3934, 1), BeepEvent(0, 89, 3839, 2), BeepEvent(0, 43, 3936, 1))) {
+            assertTrue(c.classify(e) in setOf(BeepKind.SET, BeepKind.START), "$e")
+        }
+        for (e in listOf(BeepEvent(0, 46, 2347, 2), BeepEvent(0, 44, 1409, 1), BeepEvent(0, 59, 1711, 3), BeepEvent(0, 84, 5461, 1), BeepEvent(0, 51, 2667, 4))) {
+            assertNull(c.classify(e), "$e")
+        }
+        assertNull(c.classify(BeepEvent(0, 100, 3900, 5)), "five beeps, not supported")
+    }
 }
