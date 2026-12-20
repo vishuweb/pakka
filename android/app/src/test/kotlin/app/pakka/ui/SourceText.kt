@@ -13,9 +13,10 @@ internal fun ktFiles(dir: String): List<File> =
  * Kotlin source with its comments removed (line, block and nested block comments) and everything else kept, string
  * literals included. A "//" inside a string (a URL) is not a comment, and a char literal such as '"' opens no string.
  * Not a full lexer: strings inside a string template can flip the string state, which only matters if a comment
- * marker sits in that stretch.
+ * marker sits in that stretch. Line endings come out as "\n", so a checkout with CRLF files matches the same way.
  */
-internal fun codeOnly(src: String): String {
+internal fun codeOnly(text: String): String {
+    val src = text.replace("\r\n", "\n")
     val out = StringBuilder(src.length)
     var i = 0
     var depth = 0
